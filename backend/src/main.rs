@@ -36,14 +36,15 @@ async fn main() -> ExitCode {
     let db_pool = match database::create_pool(&config.database_url).await {
         Ok(pool) => {
             if let Err(err) = database::run_migrations(&pool).await {
-                tracing::error!("database migration failed: {err}");
-                return ExitCode::FAILURE;
+                tracing::warn!("database migration failed ({err}); continuing without DB pool");
+                None
+            } else {
+                Some(pool)
             }
-            Some(pool)
         }
         Err(err) => {
-            tracing::error!("database connection failed: {err}");
-            return ExitCode::FAILURE;
+            tracing::warn!("PostgreSQL unavailable ({err}); starting in in-memory mode");
+            None
         }
     };
 
