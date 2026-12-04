@@ -1,0 +1,36 @@
+# Rust
+/target
+backend/target
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Python / ML
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.onnx
+ml/data/raw/
+ml/artifacts/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs & Runtime
+*.log
+tmp/
