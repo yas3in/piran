@@ -1,15 +1,41 @@
-import { useEffect } from 'react';
-import { Languages, Moon, Sun } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Languages, Moon, Sun } from 'lucide-react';
 import { translations } from './i18n/translations';
 import { DashboardPage } from './pages/DashboardPage';
 import { GameReviewPage } from './pages/GameReviewPage';
-import { useReviewStore } from './stores/reviewStore';
+import { type Locale, useReviewStore } from './stores/reviewStore';
+
+const LOCALE_OPTIONS: { value: Locale; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'fa', label: 'فارسی' },
+];
 
 export function App() {
   const { locale, theme, page, activeGameId, setLocale, toggleTheme, setPage } =
     useReviewStore();
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
 
   const t = translations[locale];
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -97,14 +123,50 @@ export function App() {
 
           {/* Language & Theme Controls */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setLocale(locale === 'en' ? 'fa' : 'en')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
-            >
-              <Languages className="h-3.5 w-3.5" />
-              <span>{locale === 'en' ? 'فارسی' : 'English'}</span>
-            </button>
+            <div ref={langMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={langMenuOpen}
+                onClick={() => setLangMenuOpen((open) => !open)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>{LOCALE_OPTIONS.find((o) => o.value === locale)?.label}</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+
+              {langMenuOpen && (
+                <ul
+                  role="listbox"
+                  aria-label="Language"
+                  className="absolute end-0 z-30 mt-1.5 w-36 overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-1 shadow-lg"
+                >
+                  {LOCALE_OPTIONS.map((option) => {
+                    const isSelected = option.value === locale;
+                    return (
+                      <li key={option.value} role="option" aria-selected={isSelected}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocale(option.value);
+                            setLangMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-1.5 text-start text-xs transition-colors ${
+                            isSelected
+                              ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <span>{option.label}</span>
+                          {isSelected && <Check className="h-3.5 w-3.5" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
 
             <button
               type="button"
