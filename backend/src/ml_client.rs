@@ -88,6 +88,36 @@ impl Default for RuleFallbackModel {
     }
 }
 
+pub fn classify_by_ep_loss(is_best_move: bool, ep_loss: f64) -> (MoveClassification, &'static str) {
+    if is_best_move {
+        (MoveClassification::Best, "engine_best_move")
+    } else if ep_loss <= 0.005 {
+        (MoveClassification::Best, "ep_loss_within_best_threshold")
+    } else if ep_loss <= 0.02 {
+        (
+            MoveClassification::Excellent,
+            "ep_loss_within_excellent_threshold",
+        )
+    } else if ep_loss <= 0.05 {
+        (MoveClassification::Good, "ep_loss_within_good_threshold")
+    } else if ep_loss <= 0.10 {
+        (
+            MoveClassification::Inaccuracy,
+            "ep_loss_within_inaccuracy_threshold",
+        )
+    } else if ep_loss <= 0.20 {
+        (
+            MoveClassification::Mistake,
+            "ep_loss_within_mistake_threshold",
+        )
+    } else {
+        (
+            MoveClassification::Blunder,
+            "ep_loss_exceeds_blunder_threshold",
+        )
+    }
+}
+
 #[async_trait]
 impl MoveClassifierModel for RuleFallbackModel {
     fn metadata(&self) -> &ModelMetadata {
@@ -95,19 +125,8 @@ impl MoveClassifierModel for RuleFallbackModel {
     }
 
     async fn predict(&self, features: &FeatureVector) -> Result<ClassProbabilities, MlClientError> {
-        let primary = if features.is_best_move || features.centipawn_loss <= 10 {
-            MoveClassification::Best
-        } else if features.centipawn_loss <= 30 {
-            MoveClassification::Excellent
-        } else if features.centipawn_loss <= 60 {
-            MoveClassification::Good
-        } else if features.centipawn_loss <= 100 {
-            MoveClassification::Inaccuracy
-        } else if features.centipawn_loss <= 200 {
-            MoveClassification::Mistake
-        } else {
-            MoveClassification::Blunder
-        };
+        let (primary, _) =
+            classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
 
         let mut dist = BTreeMap::new();
         for &class in &self.metadata.supported_classes {
