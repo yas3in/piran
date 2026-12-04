@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -183,6 +184,81 @@ impl MoveClassifierModel for FixedMockModel {
             );
         }
         Ok(ClassProbabilities { distribution: dist })
+    }
+}
+
+/// Production HTTP adapter calling an independent Python/ONNX inference service.
+pub struct HttpMlClientAdapter {
+    http: reqwest::Client,
+    base_url: String,
+    metadata: ModelMetadata,
+}
+
+impl HttpMlClientAdapter {
+    pub fn new(
+        base_url: impl Into<String>,
+        model_version: impl Into<String>,
+    ) -> Result<Self, MlClientError> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .map_err(|e| MlClientError::Unavailable(e.to_string()))?;
+
+        Ok(Self {
+            http,
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            metadata: ModelMetadata {
+                model_id: "piran-gbdt-http".to_string(),
+                version: model_version.into(),
+                feature_schema_version: "v1".to_string(),
+                status: "active".to_string(),
+                supported_classes: all_move_classes(),
+            },
+        })
+    }
+}
+
+#[async_trait]
+impl MoveClassifierModel for HttpMlClientAdapter {
+    fn metadata(&self) -> &ModelMetadata {
+        &self.metadata
+    }
+
+    async fn predict(&self, features: &FeatureVector) -> Result<ClassProbabilities, MlClientError> {
+        let req_body = InferenceRequest {
+            feature_schema_version: self.metadata.feature_schema_version.clone(),
+            features: features.clone(),
+        };
+
+        let res = self
+            .http
+            .post(format!("{}/predict", self.base_url))
+            .json(&req_body)
+            .send()
+            .await
+            .map_err(|e| MlClientError::Unavailable(e.to_string()))?;
+
+        if !res.status().is_success() {
+            return Err(MlClientError::InvalidResponse(format!(
+                "ML service returned HTTP {}",
+                res.status()
+            )));
+        }
+
+        let parsed: InferenceResponse = res
+            .json()
+            .await
+            .map_err(|e| MlClientError::InvalidResponse(e.to_string()))?;
+
+        if parsed.probabilities.is_empty() {
+            return Err(MlClientError::InvalidResponse(
+                "empty probability distribution".to_string(),
+            ));
+        }
+
+        Ok(ClassProbabilities {
+            distribution: parsed.probabilities,
+        })
     }
 }
 
