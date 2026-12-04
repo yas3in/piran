@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -6,6 +7,9 @@ use piran_backend::{
     api::{self, AppState},
     config::AppConfig,
     database,
+    engine::StockfishUciAdapter,
+    ml_client::RuleFallbackModel,
+    pgn::PgnLimits,
 };
 
 #[tokio::main]
@@ -42,7 +46,15 @@ async fn main() -> ExitCode {
         }
     };
 
-    let app = api::router(AppState { db_pool });
+    let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| "stockfish".to_string());
+    let engine = Arc::new(StockfishUciAdapter::new(stockfish_bin, 2, 128));
+    let model = Arc::new(RuleFallbackModel::new());
+    let limits = PgnLimits {
+        max_bytes: config.max_pgn_bytes,
+        max_plies: config.max_plies,
+    };
+
+    let app = api::router(AppState::new(db_pool, engine, model, limits));
 
     let listener = match tokio::net::TcpListener::bind(config.server_addr).await {
         Ok(l) => l,
