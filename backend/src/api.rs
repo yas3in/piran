@@ -219,6 +219,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/games/{game_id}/analysis",
             post(start_analysis).get(get_game_analysis),
         )
+        .route("/api/v1/games/{game_id}/dataset", get(export_game_dataset))
         .route(
             "/api/v1/games/{game_id}/plies/{ply_index}",
             get(get_ply_analysis),
@@ -439,6 +440,42 @@ async fn get_ply_analysis(
         .find(|p| p.analysis.ply_index == ply_index)
         .ok_or_else(|| ApiError::NotFound(format!("ply `{ply_index}` not found")))?;
     Ok(Json(ply))
+}
+
+#[derive(Debug, Serialize)]
+pub struct DatasetExportRow {
+    pub game_id: GameId,
+    pub ply_index: usize,
+    pub player_color: crate::domain::PlayerColor,
+    pub fen_before: String,
+    pub move_uci: String,
+    pub fen_after: String,
+    pub features: crate::features::FeatureVector,
+    pub label: crate::domain::MoveClassification,
+    pub source: &'static str,
+}
+
+async fn export_game_dataset(
+    State(state): State<AppState>,
+    Path(game_id): Path<Uuid>,
+) -> Result<Json<Vec<DatasetExportRow>>, ApiError> {
+    let report = ensure_report_built(&state, GameId(game_id)).await?;
+    let rows = report
+        .plies
+        .into_iter()
+        .map(|p| DatasetExportRow {
+            game_id: report.game_id,
+            ply_index: p.analysis.ply_index,
+            player_color: p.analysis.player_color,
+            fen_before: p.analysis.fen_before,
+            move_uci: p.analysis.actual_move_uci,
+            fen_after: p.analysis.fen_after,
+            features: p.features,
+            label: p.classification.classification,
+            source: "piran_review",
+        })
+        .collect();
+    Ok(Json(rows))
 }
 
 async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata> {
