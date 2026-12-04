@@ -1,6 +1,9 @@
+pub mod analysis;
 pub mod api;
 pub mod chess;
 pub mod config;
 pub mod database;
 pub mod domain;
+pub mod engine;
+pub mod jobs;
 pub mod pgn;

@@ -69,6 +69,8 @@ impl WhiteCentipawns {
 pub struct ExpectedPoints(f64);
 
 impl ExpectedPoints {
+    pub const EVEN: Self = Self(0.5);
+
     pub fn new(value: f64) -> Option<Self> {
         if (0.0..=1.0).contains(&value) && !value.is_nan() {
             Some(Self(value))
