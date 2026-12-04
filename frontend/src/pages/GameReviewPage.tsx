@@ -145,7 +145,18 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
           )}
         </div>
 
-        {jobQuery.data && jobQuery.data.status !== 'completed' && (
+        {jobQuery.data && jobQuery.data.status === 'failed' && (
+          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400">
+            <span className="font-semibold">{t.jobStatuses.failed}: </span>
+            <span className="font-mono" dir="ltr">
+              {jobQuery.data.error_message ?? 'Unknown error'}
+            </span>
+          </div>
+        )}
+
+        {jobQuery.data &&
+          jobQuery.data.status !== 'completed' &&
+          jobQuery.data.status !== 'failed' && (
           <div className="flex items-center gap-3">
             <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
             <div className="flex flex-col gap-1">

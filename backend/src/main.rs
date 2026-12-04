@@ -48,7 +48,14 @@ async fn main() -> ExitCode {
         }
     };
 
-    let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| "stockfish".to_string());
+    let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| {
+        if std::path::Path::new("/usr/games/stockfish").exists() {
+            "/usr/games/stockfish".to_string()
+        } else {
+            "stockfish".to_string()
+        }
+    });
+    tracing::info!("using Stockfish binary path: {stockfish_bin}");
     let engine = Arc::new(StockfishUciAdapter::new(stockfish_bin, 2, 128));
     let model = Arc::new(RuleFallbackModel::new());
     let chesscom = match LiveChessComClient::new() {
