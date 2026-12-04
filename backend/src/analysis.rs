@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
+use shakmaty::{Chess, Position as ShakmatyPosition};
 use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::domain::{AnalysisLevel, ExpectedPoints, PlayerColor, WhiteCentipawns};
-use crate::engine::{CandidateLine, EngineAnalyzer, EngineError, EngineSearchRequest, WhiteScore};
+use crate::engine::{
+    CandidateLine, EngineAnalyzer, EngineError, EngineSearchRequest, WhiteEvaluation,
+};
 use crate::pgn::ParsedGame;
 
 #[derive(Debug, Error)]
@@ -25,8 +28,8 @@ pub struct AnalyzedPly {
     pub actual_move_san: String,
     pub actual_move_uci: String,
     pub best_move_uci: String,
-    pub evaluation_before: WhiteScore,
-    pub evaluation_after: WhiteScore,
+    pub evaluation_before: WhiteEvaluation,
+    pub evaluation_after: WhiteEvaluation,
     pub centipawn_loss: u32,
     pub expected_points_loss: f64,
     pub search_depth: u32,
@@ -38,12 +41,12 @@ pub struct AnalyzedPly {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvalGraphPoint {
     pub ply_index: usize,
-    pub white_cp: i32,
-    pub expected_points_white: f64,
+    pub white_cp: WhiteCentipawns,
+    pub expected_points_white: ExpectedPoints,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameAnalysisOutput {
+pub struct RawGameAnalysis {
     pub engine_version: String,
     pub plies: Vec<AnalyzedPly>,
     pub white_accuracy: f64,
@@ -51,19 +54,18 @@ pub struct GameAnalysisOutput {
     pub evaluation_graph: Vec<EvalGraphPoint>,
 }
 
-/// Converts a White-perspective `WhiteScore` into `ExpectedPoints` for White in `[0.0, 1.0]`.
-pub fn expected_points_from_white_score(score: WhiteScore) -> ExpectedPoints {
-    let ep = match score {
-        WhiteScore::Mate(n) if n > 0 => 1.0,
-        WhiteScore::Mate(n) if n < 0 => 0.0,
-        WhiteScore::Mate(_) => 0.5,
-        WhiteScore::Centipawns(cp) => {
-            // Standard logistic win-expectancy curve calibrated around ~400cp = ~90% expected score.
+/// Converts a White-perspective `WhiteEvaluation` into `ExpectedPoints` for White in `[0.0, 1.0]`.
+pub fn expected_points_from_white_eval(eval: WhiteEvaluation) -> ExpectedPoints {
+    let ep = match eval {
+        WhiteEvaluation::Mate(n) if n > 0 => 1.0,
+        WhiteEvaluation::Mate(n) if n < 0 => 0.0,
+        WhiteEvaluation::Mate(_) => 0.5,
+        WhiteEvaluation::Centipawns(cp) => {
             let exponent = -(cp.0 as f64) * 0.00368208;
             1.0 / (1.0 + exponent.exp())
         }
     };
-    ExpectedPoints::new(ep).unwrap_or_else(|| ExpectedPoints::new(0.5).expect("0.5 is in [0,1]"))
+    ExpectedPoints::new(ep).unwrap_or(ExpectedPoints::EVEN)
 }
 
 /// Computes player Accuracy in `[0.0, 100.0]` from per-ply Expected Points Losses.
@@ -76,6 +78,32 @@ pub fn accuracy_from_ep_losses(losses: &[f64]) -> f64 {
     raw.clamp(0.0, 100.0)
 }
 
+fn terminal_evaluation(fen: &str) -> Option<WhiteEvaluation> {
+    let parsed: shakmaty::fen::Fen = fen.parse().ok()?;
+    let pos: Chess = parsed
+        .into_position(shakmaty::CastlingMode::Standard)
+        .ok()?;
+    if pos.is_checkmate() {
+        // Side to move is checkmated; the opponent delivered mate.
+        let winner_mate = match pos.turn() {
+            shakmaty::Color::White => -1,
+            shakmaty::Color::Black => 1,
+        };
+        return Some(WhiteEvaluation::Mate(winner_mate));
+    }
+    if pos.is_game_over() {
+        return Some(WhiteEvaluation::Centipawns(WhiteCentipawns(0)));
+    }
+    None
+}
+
+fn top_evaluation(lines: &[CandidateLine]) -> WhiteEvaluation {
+    lines
+        .first()
+        .map(|l| l.white_evaluation)
+        .unwrap_or(WhiteEvaluation::Centipawns(WhiteCentipawns(0)))
+}
+
 /// Evaluates every position in `game` using `engine` without performing move classification.
 pub async fn analyze_game<F>(
     game: &ParsedGame,
@@ -83,7 +111,7 @@ pub async fn analyze_game<F>(
     level: AnalysisLevel,
     cancel_rx: &watch::Receiver<bool>,
     mut on_progress: F,
-) -> Result<GameAnalysisOutput, AnalysisError>
+) -> Result<RawGameAnalysis, AnalysisError>
 where
     F: FnMut(u8),
 {
@@ -107,11 +135,8 @@ where
         .await?;
 
     let engine_version = initial_eval.engine_version.clone();
-    let mut prev_top = initial_eval.lines.first().cloned();
-    let mut prev_score = prev_top
-        .as_ref()
-        .map(|l| l.white_score)
-        .unwrap_or(WhiteScore::Centipawns(WhiteCentipawns(0)));
+    let mut prev_lines = initial_eval.lines;
+    let mut prev_eval = top_evaluation(&prev_lines);
 
     let total_plies = game.plies.len();
     let mut analyzed_plies = Vec::with_capacity(total_plies);
@@ -129,29 +154,29 @@ where
             PlayerColor::Black => PlayerColor::White,
         };
 
-        let after_eval = engine
-            .analyze_position(EngineSearchRequest {
-                fen: ply.fen_after.clone(),
-                side_to_move: next_side,
-                level,
-                multi_pv: 3,
-            })
-            .await?;
-
-        let after_top = after_eval.lines.first().cloned();
-        let after_score = after_top
-            .as_ref()
-            .map(|l| l.white_score)
-            .unwrap_or(WhiteScore::Centipawns(WhiteCentipawns(0)));
+        let (after_lines, after_eval) = if let Some(term) = terminal_evaluation(&ply.fen_after) {
+            (Vec::new(), term)
+        } else {
+            let res = engine
+                .analyze_position(EngineSearchRequest {
+                    fen: ply.fen_after.clone(),
+                    side_to_move: next_side,
+                    level,
+                    multi_pv: 3,
+                })
+                .await?;
+            let eval = top_evaluation(&res.lines);
+            (res.lines, eval)
+        };
 
         let cpl = WhiteCentipawns::centipawn_loss(
-            prev_score.to_clamped_white_cp(),
-            after_score.to_clamped_white_cp(),
+            prev_eval.to_clamped_white_cp(),
+            after_eval.to_clamped_white_cp(),
             ply.player_color,
         );
 
-        let ep_before = expected_points_from_white_score(prev_score);
-        let ep_after = expected_points_from_white_score(after_score);
+        let ep_before = expected_points_from_white_eval(prev_eval);
+        let ep_after = expected_points_from_white_eval(after_eval);
         let ep_loss = ExpectedPoints::loss(ep_before, ep_after, ply.player_color);
 
         match ply.player_color {
@@ -159,7 +184,7 @@ where
             PlayerColor::Black => black_ep_losses.push(ep_loss),
         }
 
-        let best_line = prev_top.as_ref();
+        let best_line = prev_lines.first();
         let best_move_uci = best_line
             .map(|l| l.best_move_uci.clone())
             .unwrap_or_else(|| ply.uci.clone());
@@ -178,40 +203,36 @@ where
             actual_move_san: ply.san.clone(),
             actual_move_uci: ply.uci.clone(),
             best_move_uci,
-            evaluation_before: prev_score,
-            evaluation_after: after_score,
+            evaluation_before: prev_eval,
+            evaluation_after: after_eval,
             centipawn_loss: cpl,
             expected_points_loss: ep_loss,
             search_depth,
             nodes,
             principal_variation,
-            candidate_lines: initial_eval_or_prev(&after_eval.lines),
+            candidate_lines: prev_lines,
         });
 
         eval_graph.push(EvalGraphPoint {
             ply_index: ply.ply_index,
-            white_cp: after_score.to_clamped_white_cp().0,
-            expected_points_white: ep_after.value(),
+            white_cp: after_eval.to_clamped_white_cp(),
+            expected_points_white: ep_after,
         });
 
-        prev_score = after_score;
-        prev_top = after_top;
+        prev_eval = after_eval;
+        prev_lines = after_lines;
 
         let pct = (((idx + 1) * 100) / total_plies.max(1)) as u8;
         on_progress(pct);
     }
 
-    Ok(GameAnalysisOutput {
+    Ok(RawGameAnalysis {
         engine_version,
         plies: analyzed_plies,
         white_accuracy: accuracy_from_ep_losses(&white_ep_losses),
         black_accuracy: accuracy_from_ep_losses(&black_ep_losses),
         evaluation_graph: eval_graph,
     })
-}
-
-fn initial_eval_or_prev(lines: &[CandidateLine]) -> Vec<CandidateLine> {
-    lines.to_vec()
 }
 
 #[cfg(test)]
@@ -230,19 +251,16 @@ mod tests {
 1. e4 e5 *
 "#;
         let parsed = parse_pgn(pgn, PgnLimits::default()).unwrap();
-        let fake = FakeEngineAdapter::new(WhiteScore::Centipawns(WhiteCentipawns(20)));
+        let fake = FakeEngineAdapter::new(WhiteEvaluation::Centipawns(WhiteCentipawns(20)));
 
-        // Before 1. e4: +20cp for White.
-        // After 1. e4: +10cp for White => White lost 10cp.
-        // After 1... e5: +210cp for White => Black lost 200cp!
-        fake.set_score(
+        fake.set_evaluation(
             parsed.plies[0].fen_after.clone(),
-            WhiteScore::Centipawns(WhiteCentipawns(10)),
+            WhiteEvaluation::Centipawns(WhiteCentipawns(10)),
         )
         .await;
-        fake.set_score(
+        fake.set_evaluation(
             parsed.plies[1].fen_after.clone(),
-            WhiteScore::Centipawns(WhiteCentipawns(210)),
+            WhiteEvaluation::Centipawns(WhiteCentipawns(210)),
         )
         .await;
 
@@ -262,6 +280,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handles_checkmate_terminal_position_without_engine_error() {
+        let pgn = r#"
+[White "W"]
+[Black "B"]
+[Result "1-0"]
+
+1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0
+"#;
+        let parsed = parse_pgn(pgn, PgnLimits::default()).unwrap();
+        let fake = FakeEngineAdapter::new(WhiteEvaluation::Centipawns(WhiteCentipawns(50)));
+        let (_tx, rx) = watch::channel(false);
+        let out = analyze_game(&parsed, &fake, AnalysisLevel::Quick, &rx, |_| {})
+            .await
+            .unwrap();
+
+        let last = out.plies.last().unwrap();
+        assert_eq!(last.evaluation_after, WhiteEvaluation::Mate(1));
+    }
+
+    #[tokio::test]
     async fn cancels_cleanly_when_signalled() {
         let pgn = r#"
 [White "W"]
@@ -271,10 +309,9 @@ mod tests {
 1. e4 e5 *
 "#;
         let parsed = parse_pgn(pgn, PgnLimits::default()).unwrap();
-        let fake = FakeEngineAdapter::new(WhiteScore::Centipawns(WhiteCentipawns(0)));
+        let fake = FakeEngineAdapter::new(WhiteEvaluation::Centipawns(WhiteCentipawns(0)));
 
-        let (tx, rx) = watch::channel(true);
-        let _ = tx;
+        let (_tx, rx) = watch::channel(true);
         let err = analyze_game(&parsed, &fake, AnalysisLevel::Quick, &rx, |_| {})
             .await
             .unwrap_err();
