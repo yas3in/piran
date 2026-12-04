@@ -53,6 +53,14 @@ export interface TranslationBundle {
   lastMove: string;
   analysisProgress: string;
   selectGamePrompt: string;
+  chessComLookupTitle: string;
+  chessComUsernamePlaceholder: string;
+  chessComFetchButton: string;
+  chessComFetching: string;
+  chessComReviewedOnly: string;
+  chessComReviewedBadge: string;
+  chessComNoGames: string;
+  chessComPublicApiNote: string;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
   classifications: Record<MoveClassification, string>;
@@ -112,6 +120,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     lastMove: 'Last',
     analysisProgress: 'Analysis Progress',
     selectGamePrompt: 'Select a game from the Dashboard to open Game Review.',
+    chessComLookupTitle: 'Fetch Games from Chess.com',
+    chessComUsernamePlaceholder: 'Enter Chess.com username (e.g. hikaru)...',
+    chessComFetchButton: 'Fetch Games',
+    chessComFetching: 'Fetching...',
+    chessComReviewedOnly: 'Reviewed on Chess.com only',
+    chessComReviewedBadge: 'Chess.com Reviewed',
+    chessComNoGames: 'No matching games found for this player.',
+    chessComPublicApiNote:
+      'Chess.com Public API provides game-level Accuracies for reviewed games; per-move ML training labels require authorized Game Review exports.',
     levels: {
       quick: 'Quick (D12)',
       normal: 'Normal (D18)',
@@ -190,6 +207,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     lastMove: 'انتها',
     analysisProgress: 'پیشرفت تحلیل',
     selectGamePrompt: 'برای مرور بازی، ابتدا یک بازی را از داشبورد انتخاب کنید.',
+    chessComLookupTitle: 'دریافت بازی‌ها از Chess.com',
+    chessComUsernamePlaceholder: 'نام کاربری Chess.com را وارد کنید (مثلاً hikaru)...',
+    chessComFetchButton: 'دریافت بازی‌ها',
+    chessComFetching: 'در حال دریافت...',
+    chessComReviewedOnly: 'فقط بازی‌های ریویوشده در Chess.com',
+    chessComReviewedBadge: 'ریویوشده در Chess.com',
+    chessComNoGames: 'بازی متناسبی برای این کاربر پیدا نشد.',
+    chessComPublicApiNote:
+      'API عمومی Chess.com دقت (Accuracy) بازی‌های ریویوشده را برمی‌گرداند؛ برچسب حرکت‌به‌حرکت برای آموزش مدل ML نیازمند خروجی مجاز Game Review است.',
     levels: {
       quick: 'سریع (عمق ۱۲)',
       normal: 'استاندارد (عمق ۱۸)',

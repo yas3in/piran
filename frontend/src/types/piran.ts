@@ -169,3 +169,38 @@ export interface ModelMetadata {
   status: string;
   supported_classes: MoveClassification[];
 }
+
+export interface ChessComPlayerProfile {
+  username: string;
+  avatar: string | null;
+  title: string | null;
+  url: string;
+}
+
+export interface ChessComAccuracies {
+  white: number;
+  black: number;
+}
+
+export interface ChessComPlayerSide {
+  username: string;
+  rating: number;
+  result: string;
+}
+
+export interface ChessComGameItem {
+  url: string;
+  time_class: string;
+  time_control: string;
+  end_time: number;
+  white: ChessComPlayerSide;
+  black: ChessComPlayerSide;
+  accuracies: ChessComAccuracies | null;
+  has_chesscom_review: boolean;
+  pgn: string;
+}
+
+export interface ChessComPlayerGames {
+  profile: ChessComPlayerProfile;
+  games: ChessComGameItem[];
+}

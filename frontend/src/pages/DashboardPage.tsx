@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileUp, Play, Sparkles } from 'lucide-react';
+import { FileUp, Play, Search, Sparkles, UserCheck } from 'lucide-react';
 import { piranApi } from '../api/client';
 import type { TranslationBundle } from '../i18n/translations';
 import { useReviewStore } from '../stores/reviewStore';
-import type { AnalysisLevel } from '../types/piran';
+import type { AnalysisLevel, ChessComPlayerGames } from '../types/piran';
 
 const SAMPLE_PGN = `[Event "Piran Showcase"]
 [Site "Tehran"]
@@ -22,6 +22,10 @@ interface DashboardPageProps {
 export function DashboardPage({ t }: DashboardPageProps) {
   const [pgnText, setPgnText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [chessComUser, setChessComUser] = useState('');
+  const [reviewedOnly, setReviewedOnly] = useState(true);
+  const [chessComResult, setChessComResult] = useState<ChessComPlayerGames | null>(null);
+  const [chessComError, setChessComError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const queryClient = useQueryClient();
@@ -50,6 +54,19 @@ export function DashboardPage({ t }: DashboardPageProps) {
     },
     onError: (err: Error) => {
       setErrorMsg(err.message);
+    },
+  });
+
+  const fetchChessComMutation = useMutation({
+    mutationFn: async ({ username, onlyReviewed }: { username: string; onlyReviewed: boolean }) =>
+      piranApi.fetchChessComGames(username, onlyReviewed),
+    onSuccess: (data) => {
+      setChessComResult(data);
+      setChessComError(null);
+    },
+    onError: (err: Error) => {
+      setChessComError(err.message);
+      setChessComResult(null);
     },
   });
 
@@ -104,6 +121,135 @@ export function DashboardPage({ t }: DashboardPageProps) {
           </div>
         </div>
       </div>
+
+      {/* Chess.com Username Lookup */}
+      <section className="flex flex-col gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <UserCheck className="h-4 w-4 text-[var(--accent)]" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              {t.chessComLookupTitle}
+            </h2>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <input
+              type="checkbox"
+              checked={reviewedOnly}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setReviewedOnly(next);
+                if (chessComUser.trim()) {
+                  fetchChessComMutation.mutate({
+                    username: chessComUser,
+                    onlyReviewed: next,
+                  });
+                }
+              }}
+              className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
+            />
+            <span>{t.chessComReviewedOnly}</span>
+          </label>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!chessComUser.trim()) return;
+            fetchChessComMutation.mutate({
+              username: chessComUser,
+              onlyReviewed: reviewedOnly,
+            });
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            value={chessComUser}
+            onChange={(e) => setChessComUser(e.target.value)}
+            placeholder={t.chessComUsernamePlaceholder}
+            dir="ltr"
+            className="min-w-[220px] flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!chessComUser.trim() || fetchChessComMutation.isPending}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+          >
+            <Search className="h-3.5 w-3.5" />
+            {fetchChessComMutation.isPending ? t.chessComFetching : t.chessComFetchButton}
+          </button>
+        </form>
+
+        <p className="text-[11px] text-[var(--text-muted)]">{t.chessComPublicApiNote}</p>
+
+        {chessComError && (
+          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+            {chessComError}
+          </div>
+        )}
+
+        {chessComResult && (
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex items-center gap-2.5 text-xs">
+              {chessComResult.profile.avatar && (
+                <img
+                  src={chessComResult.profile.avatar}
+                  alt={chessComResult.profile.username}
+                  className="h-7 w-7 rounded-full border border-[var(--border-hairline)] object-cover"
+                />
+              )}
+              <span className="font-semibold text-[var(--text-primary)]" dir="ltr">
+                {chessComResult.profile.title ? `${chessComResult.profile.title} ` : ''}
+                {chessComResult.profile.username}
+              </span>
+              <span className="tabular-nums text-[var(--text-muted)]">
+                ({chessComResult.games.length})
+              </span>
+            </div>
+
+            {chessComResult.games.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                {t.chessComNoGames}
+              </p>
+            ) : (
+              <div className="max-h-64 divide-y divide-[var(--border-hairline)]/60 overflow-y-auto rounded-md border border-[var(--border-hairline)]">
+                {chessComResult.games.map((g) => (
+                  <div
+                    key={g.url}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-[var(--text-primary)]" dir="ltr">
+                        {g.white.username} ({g.white.rating}) vs {g.black.username} ({g.black.rating})
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                        <span className="font-mono uppercase">{g.time_class}</span>
+                        {g.has_chesscom_review && g.accuracies && (
+                          <span className="tabular-nums rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-500">
+                            {t.chessComReviewedBadge}: {g.accuracies.white.toFixed(1)}% /{' '}
+                            {g.accuracies.black.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={analyzeMutation.isPending}
+                      onClick={() => analyzeMutation.mutate(g.pgn)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+                    >
+                      <Play className="h-3 w-3 text-[var(--accent)]" />
+                      {t.analyzeButton}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Main Grid: PGN Input + Recent Games */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

@@ -1,5 +1,6 @@
 import type {
   AnalysisLevel,
+  ChessComPlayerGames,
   CreateGameResponse,
   GameDetailResponse,
   GameReport,
@@ -69,4 +70,12 @@ export const piranApi = {
 
   getCurrentModel: (): Promise<ModelMetadata> =>
     requestJson<ModelMetadata>('/api/v1/models/current'),
+
+  fetchChessComGames: (
+    username: string,
+    reviewedOnly: boolean,
+  ): Promise<ChessComPlayerGames> =>
+    requestJson<ChessComPlayerGames>(
+      `/api/v1/chesscom/players/${encodeURIComponent(username.trim())}/games?reviewed_only=${reviewedOnly}`,
+    ),
 };

@@ -5,6 +5,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use piran_backend::{
     api::{self, AppState},
+    chesscom::LiveChessComClient,
     config::AppConfig,
     database,
     engine::StockfishUciAdapter,
@@ -49,12 +50,19 @@ async fn main() -> ExitCode {
     let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| "stockfish".to_string());
     let engine = Arc::new(StockfishUciAdapter::new(stockfish_bin, 2, 128));
     let model = Arc::new(RuleFallbackModel::new());
+    let chesscom = match LiveChessComClient::new() {
+        Ok(c) => Arc::new(c),
+        Err(err) => {
+            tracing::error!("failed to initialize Chess.com HTTP client: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let limits = PgnLimits {
         max_bytes: config.max_pgn_bytes,
         max_plies: config.max_plies,
     };
 
-    let app = api::router(AppState::new(db_pool, engine, model, limits));
+    let app = api::router(AppState::new(db_pool, engine, model, chesscom, limits));
 
     let listener = match tokio::net::TcpListener::bind(config.server_addr).await {
         Ok(l) => l,
