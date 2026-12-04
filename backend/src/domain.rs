@@ -33,45 +33,38 @@ impl Default for JobId {
     }
 }
 
-/// Engine evaluation expressed in centipawns.
-///
-/// Callers must always be explicit about perspective:
-/// - `from_white`: positive favors White, negative favors Black.
-/// - `from_side_to_move`: positive favors the player about to move.
+/// Engine evaluation in centipawns from **White's perspective**
+/// (positive favors White, negative favors Black).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Centipawns(pub i32);
+pub struct WhiteCentipawns(pub i32);
 
-impl Centipawns {
-    /// Converts a side-to-move evaluation to White's perspective.
-    pub fn to_white_perspective(self, side_to_move: PlayerColor) -> Self {
+impl WhiteCentipawns {
+    /// Converts a side-to-move evaluation (positive favors `side_to_move`) into White's perspective.
+    pub fn from_side_to_move(cp: i32, side_to_move: PlayerColor) -> Self {
         match side_to_move {
-            PlayerColor::White => self,
-            PlayerColor::Black => Self(-self.0),
+            PlayerColor::White => Self(cp),
+            PlayerColor::Black => Self(-cp),
         }
     }
 
-    /// Converts a White-perspective evaluation to the given player's perspective.
-    pub fn for_player(self, player: PlayerColor) -> Self {
+    /// Returns the evaluation from `player`'s perspective (positive favors `player`).
+    pub fn for_player(self, player: PlayerColor) -> i32 {
         match player {
-            PlayerColor::White => self,
-            PlayerColor::Black => Self(-self.0),
+            PlayerColor::White => self.0,
+            PlayerColor::Black => -self.0,
         }
     }
 
     /// Computes non-negative Centipawn Loss (CPL) from the moving player's perspective.
-    /// Both `before_white` and `after_white` must be in White's perspective.
-    pub fn centipawn_loss(
-        before_white: Self,
-        after_white: Self,
-        moving_player: PlayerColor,
-    ) -> u32 {
-        let before = before_white.for_player(moving_player).0;
-        let after = after_white.for_player(moving_player).0;
-        before.saturating_sub(after).max(0) as u32
+    pub fn centipawn_loss(before: Self, after: Self, moving_player: PlayerColor) -> u32 {
+        let before_player = before.for_player(moving_player);
+        let after_player = after.for_player(moving_player);
+        before_player.saturating_sub(after_player).max(0) as u32
     }
 }
 
-/// Estimated game score in `[0.0, 1.0]`, defined as `P(Win) + 0.5 * P(Draw)`.
+/// Estimated game score in `[0.0, 1.0]` from **White's perspective**,
+/// defined as `P(Win) + 0.5 * P(Draw)`.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ExpectedPoints(f64);
 
@@ -88,9 +81,17 @@ impl ExpectedPoints {
         self.0
     }
 
-    /// Non-negative Expected Points Loss from the moving player's perspective.
-    pub fn loss(before: Self, after: Self) -> f64 {
-        (before.0 - after.0).max(0.0)
+    /// Returns Expected Points from `player`'s perspective (`1.0 - value` for Black).
+    pub fn for_player(self, player: PlayerColor) -> f64 {
+        match player {
+            PlayerColor::White => self.0,
+            PlayerColor::Black => 1.0 - self.0,
+        }
+    }
+
+    /// Non-negative Expected Points Loss from `moving_player`'s perspective.
+    pub fn loss(before: Self, after: Self, moving_player: PlayerColor) -> f64 {
+        (before.for_player(moving_player) - after.for_player(moving_player)).max(0.0)
     }
 }
 

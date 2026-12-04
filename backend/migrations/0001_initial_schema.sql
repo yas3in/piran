@@ -64,8 +64,6 @@ CREATE TABLE IF NOT EXISTS move_analyses (
     UNIQUE (game_id, ply_index)
 );
 
-CREATE INDEX IF NOT EXISTS idx_move_analyses_game_ply ON move_analyses(game_id, ply_index);
-
 CREATE TABLE IF NOT EXISTS game_reports (
     id UUID PRIMARY KEY,
     game_id UUID NOT NULL UNIQUE REFERENCES games(id) ON DELETE CASCADE,

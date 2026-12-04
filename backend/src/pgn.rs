@@ -147,15 +147,15 @@ impl GameVisitor {
     }
 
     fn ensure_position(&mut self) -> Result<&mut Position, PgnError> {
-        if self.position.is_none() {
-            let pos = match self.headers.get("FEN") {
-                Some(fen) => Position::from_fen(fen).map_err(PgnError::InvalidStartPosition)?,
-                None => Position::starting(),
-            };
-            self.initial_fen = Some(pos.to_fen());
-            self.position = Some(pos);
+        if let Some(ref mut pos) = self.position {
+            return Ok(pos);
         }
-        Ok(self.position.as_mut().expect("position initialized above"))
+        let pos = match self.headers.get("FEN") {
+            Some(fen) => Position::from_fen(fen).map_err(PgnError::InvalidStartPosition)?,
+            None => Position::starting(),
+        };
+        self.initial_fen = Some(pos.to_fen());
+        Ok(self.position.insert(pos))
     }
 }
 
@@ -251,13 +251,25 @@ impl Visitor for GameVisitor {
             return Err(err);
         }
 
-        let result = match self.outcome.take() {
-            Some(res) => res,
-            None => match self.headers.get("Result") {
-                Some(raw) => GameResult::from_pgn_str(raw)
+        let header_result = match self.headers.get("Result") {
+            Some(raw) => Some(
+                GameResult::from_pgn_str(raw)
                     .ok_or_else(|| PgnError::InvalidResult(raw.clone()))?,
-                None => GameResult::Ongoing,
-            },
+            ),
+            None => None,
+        };
+
+        let result = match (self.outcome.take(), header_result) {
+            (Some(movetext_res), Some(hdr_res)) if movetext_res != hdr_res => {
+                return Err(PgnError::InvalidResult(format!(
+                    "header `{}` disagrees with movetext `{}`",
+                    hdr_res.as_pgn_str(),
+                    movetext_res.as_pgn_str()
+                )));
+            }
+            (Some(movetext_res), _) => movetext_res,
+            (None, Some(hdr_res)) => hdr_res,
+            (None, None) => GameResult::Ongoing,
         };
 
         let mut extra = self.headers.clone();
@@ -399,6 +411,45 @@ mod tests {
         assert!(matches!(
             parse_pgn(bad_fen, PgnLimits::default()),
             Err(PgnError::InvalidStartPosition(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_no_moves_and_invalid_or_mismatched_result() {
+        let no_moves = r#"
+[White "A"]
+[Black "B"]
+[Result "*"]
+
+*
+"#;
+        assert!(matches!(
+            parse_pgn(no_moves, PgnLimits::default()),
+            Err(PgnError::NoMoves)
+        ));
+
+        let bad_result = r#"
+[White "A"]
+[Black "B"]
+[Result "2-0"]
+
+1. e4 e5 1-0
+"#;
+        assert!(matches!(
+            parse_pgn(bad_result, PgnLimits::default()),
+            Err(PgnError::InvalidResult(_))
+        ));
+
+        let mismatched = r#"
+[White "A"]
+[Black "B"]
+[Result "0-1"]
+
+1. e4 e5 1-0
+"#;
+        assert!(matches!(
+            parse_pgn(mismatched, PgnLimits::default()),
+            Err(PgnError::InvalidResult(_))
         ));
     }
 }
