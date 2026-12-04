@@ -26,7 +26,7 @@ These standards apply to all code in this repository and serve as the baseline f
 - **Strict TypeScript**: `strict: true` enabled; no `any` in application code.
 - **API isolation**: All HTTP requests and DTOs live in `src/api/` and `src/types/`. UI components never call `fetch` directly.
 - **State clarity**: Server state is managed via TanStack Query; local UI/review navigation state (selected ply, board orientation, theme) via Zustand.
-- **Accessibility & responsiveness**: Desktop and mobile layouts must keep the chessboard primary; support Dark/Light themes and RTL-safe spacing (`ms-*`/`me-*` or logical CSS properties where appropriate).
+- **Accessibility, i18n & responsiveness**: Desktop and mobile layouts must keep the chessboard primary; support Dark/Light themes and **bilingual English/Persian (EN/FA)** UI with dynamic `dir="ltr"` / `dir="rtl"` and RTL-safe spacing (`ms-*`/`me-*` or logical CSS properties).
 - **Checks**: Code must pass `pnpm typecheck` and `pnpm build`.
 
 ## 4. Testing

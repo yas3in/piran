@@ -1,16 +1,16 @@
 # Piran (پیران) — Chess Analysis Platform
 ## سند جامع نیازمندی‌ها، معماری و طراحی فنی
 
-**نام محصول:** پیران (Piran)  
-**نسخه:** 2.0  
-**نوع محصول:** سرویس تحت وب تحلیل شطرنج  
-**زبان Backend:** Rust  
-**زبان Frontend:** TypeScript  
-**Frontend Framework:** React  
-**Chess Engine:** Stockfish  
-**Machine Learning:** مدل اختصاصی طبقه‌بندی حرکت‌ها  
-**مرجع تحلیل و طبقه‌بندی:** Chess.com Game Review  
-**وابستگی معماری:** ماژولار و قابل توسعه
+- **نام محصول:** پیران (Piran)
+- **نسخه:** 2.0
+- **نوع محصول:** سرویس تحت وب تحلیل شطرنج
+- **زبان Backend:** Rust
+- **زبان Frontend:** TypeScript
+- **Frontend Framework:** React
+- **Chess Engine:** Stockfish
+- **Machine Learning:** مدل اختصاصی طبقه‌بندی حرکت‌ها
+- **مرجع تحلیل و طبقه‌بندی:** Chess.com Game Review
+- **وابستگی معماری:** ماژولار و قابل توسعه
 
 ---
 
@@ -22,10 +22,10 @@
 
 کاربر باید بتواند:
 
-- بازی شطرنج خود را وارد سیستم کند و فایل PGN بارگذاری کند.
+- بازی شطرنج خود را وارد سیستم کند و داده PGN بارگذاری کند.
 - تمام حرکت‌های بازی را تحلیل کند و کیفیت هر حرکت را مشاهده کند.
 - بهترین حرکت ممکن را برای هر موقعیت ببیند.
-- حرکت‌هایی مانند Brilliant، Great، Best، Excellent، Inaccuracy، Mistake و Blunder را تشخیص دهد.
+- تمام ۹ دسته Move Classification (`Best`، `Excellent`، `Good`، `Inaccuracy`، `Mistake`، `Blunder`، `Great`، `Brilliant`، `Miss`) را تشخیص دهد.
 - دلیل دسته‌بندی حرکت‌ها را بررسی کند.
 - Accuracy هر بازیکن و نمودار تغییر ارزیابی بازی را بررسی کند.
 - بازی را روی یک صفحه شطرنج تعاملی مرور کند.
@@ -71,11 +71,11 @@
 
 - **Dashboard**: معرفی سرویس، آپلود/ورود متن PGN، بازی‌های اخیر، تعداد بازی‌های تحلیل‌شده، میانگین Accuracy، دسترسی به گزارش‌های قبلی.
 - **Game Review**:
-  1. **Chess Board**: نمایش صفحه و مهره‌ها، حرکت بین موقعیت‌ها، آخرین حرکت، حرکت پیشنهادی و فلش آن، چرخش صفحه، خطوط پیشنهادی موتور، حرکت جایگزین.
+  1. **Chess Board**: نمایش صفحه و مهره‌ها، حرکت بین موقعیت‌ها، آخرین حرکت، حرکت پیشنهادی و فلش آن، چرخش صفحه، نمایش Principal Variation (PV)، حرکت جایگزین.
   2. **Move List**: شماره حرکت، سفید و سیاه، Classification و نشانگر رنگی.
   3. **Engine Analysis**: Evaluation، Best Move، Principal Variation، CPL، Expected Points Loss، Search Depth، اطلاعات موتور.
-  4. **Game Statistics**: Accuracy سفید و سیاه، شمارش دسته‌بندی‌ها (Brilliant، Great، Best، Excellent، Inaccuracy، Mistake، Blunder)، نمودار ارزیابی بازی.
-- **واکنش‌گرا** (Desktop/Tablet/Mobile)، **Dark/Light Mode**، انگلیسی در نسخه اولیه با پشتیبانی RTL و قابلیت افزودن فارسی.
+  4. **Game Statistics**: Accuracy سفید و سیاه، شمارش دسته‌بندی‌ها (`Best`، `Excellent`، `Good`، `Inaccuracy`، `Mistake`، `Blunder`، `Great`، `Brilliant`، `Miss`)، نمودار ارزیابی بازی.
+- **واکنش‌گرا** (Desktop/Tablet/Mobile)، **Dark/Light Mode**، **دوزبانه (انگلیسی و فارسی)** با پشتیبانی کامل از LTR و RTL (`dir="ltr"` / `dir="rtl"`).
 
 ---
 
@@ -87,7 +87,8 @@
 
 # 6. Chess Analysis Engine (Stockfish via UCI)
 
-سطوح تحلیل: `Quick`، `Normal`، `Deep` (با عمق و زمان قابل تنظیم).  
+سطوح تحلیل: `Quick`، `Normal`، `Deep` (با عمق و زمان قابل تنظیم).
+
 وظایف Adapter: اجرای Process مستقل، ارسال دستورات UCI، دریافت خروجی (ارزیابی، بهترین حرکت، PV، مات، Depth، Nodes)، مدیریت Timeout، توقف موتور، مدیریت چند Instance و آزادسازی منابع.
 
 ---
@@ -97,7 +98,7 @@
 تولید Feature Vector عددی و ساختاری برای هر حرکت شامل:
 - ویژگی‌های موقعیت (FEN، تعداد مهره‌ها، Material Balance، وضعیت شاه و قلعه، Check/Checkmate/Stalemate، مهره‌های در معرض حمله).
 - ویژگی‌های حرکت (حرکت واقعی، بهترین حرکت، رتبه حرکت، CPL، Expected Points Loss، Capture، Check، Promotion، Castle، Tactical، Sacrifice).
-- ویژگی‌های موتور (Evaluation Before/After، Best Move Evaluation، PV، Depth، Time، Nodes، Candidate Gap).
+- ویژگی‌های موتور (Evaluation Before/After، Best Move Evaluation، PV، Depth، Time، Nodes، اختلاف ارزیابی بین حرکات کاندید).
 
 ---
 
@@ -127,7 +128,7 @@
   - `POST /api/v1/games/{game_id}/analysis`
   - `GET /api/v1/analysis/{job_id}`
   - `GET /api/v1/games/{game_id}/analysis`
-  - `GET /api/v1/games/{game_id}/moves/{move_number}`
+  - `GET /api/v1/games/{game_id}/plies/{ply_index}` (یا دریافت بر اساس شماره Ply)
   - `GET /api/v1/models/current`
 - جداول اصلی دیتابیس: `users`, `games`, `analysis_jobs`, `move_analyses`, `game_reports`, `ml_models`, `training_datasets`.
 
@@ -143,3 +144,6 @@
 - **Phase 6 — Advanced Classification**: Brilliant، Great، Miss، Sacrifice، Hybrid Classification، Confidence Scoring.
 - **Phase 7 — Frontend**: Dashboard، Chessboard، Move List، Engine Panel، Statistics، Evaluation Chart، Game Review، Responsive.
 - **Phase 8 — Optimization**: Cache، Scaling، ML Optimization، Monitoring، Security، Load Testing.
+
+**معیارهای پذیرش نسخه اولیه:**
+بارگذاری و بازسازی PGN، تحلیل کامل موقعیت‌ها با Stockfish، محاسبه CPL و Expected Points Loss، طبقه‌بندی حرکت‌ها (قانون‌مند و Hybrid ML)، نمایش تعاملی Game Review در UI (دوزبانه EN/FA، واکنش‌گرا، نمودار ارزیابی و Accuracy)، اجرای غیرهم‌زمان Jobها و ثبت نسخه موتور و مدل در گزارش.
