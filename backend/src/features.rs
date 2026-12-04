@@ -4,7 +4,7 @@ use shakmaty::{
 };
 
 use crate::analysis::AnalyzedPly;
-use crate::domain::PlayerColor;
+use crate::domain::WhiteCentipawns;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,10 +30,13 @@ pub struct FeatureVector {
     pub best_move_rank: Option<u8>,
     pub centipawn_loss: u32,
     pub expected_points_loss: f64,
-    pub evaluation_before_cp: i32,
-    pub evaluation_after_cp: i32,
+    /// Evaluation before the ply from **White's perspective**.
+    pub evaluation_before_white_cp: WhiteCentipawns,
+    /// Evaluation after the ply from **White's perspective**.
+    pub evaluation_after_white_cp: WhiteCentipawns,
     pub search_depth: u32,
-    pub candidate_eval_gap_cp: Option<i32>,
+    /// Gap between rank-1 and rank-2 candidate lines from the **moving player's perspective**.
+    pub candidate_eval_gap_player_cp: Option<i32>,
 }
 
 fn piece_value(role: Role) -> i32 {
@@ -120,28 +123,25 @@ pub fn extract_features(ply: &AnalyzedPly) -> FeatureVector {
 
     let is_best_move = ply.actual_move_uci == ply.best_move_uci || best_move_rank == Some(1);
 
-    let candidate_eval_gap_cp = if ply.candidate_lines.len() >= 2 {
-        let first = ply.candidate_lines[0]
-            .white_evaluation
-            .to_clamped_white_cp()
-            .for_player(ply.player_color);
-        let second = ply.candidate_lines[1]
-            .white_evaluation
-            .to_clamped_white_cp()
-            .for_player(ply.player_color);
-        Some((first - second).max(0))
-    } else {
-        None
+    let rank1 = ply.candidate_lines.iter().find(|l| l.multipv_rank == 1);
+    let rank2 = ply.candidate_lines.iter().find(|l| l.multipv_rank == 2);
+    let candidate_eval_gap_player_cp = match (rank1, rank2) {
+        (Some(first), Some(second)) => {
+            let f = first
+                .white_evaluation
+                .to_clamped_white_cp()
+                .for_player(ply.player_color);
+            let s = second
+                .white_evaluation
+                .to_clamped_white_cp()
+                .for_player(ply.player_color);
+            Some((f - s).max(0))
+        }
+        _ => None,
     };
 
-    let eval_before_cp = ply
-        .evaluation_before
-        .to_clamped_white_cp()
-        .for_player(PlayerColor::White);
-    let eval_after_cp = ply
-        .evaluation_after
-        .to_clamped_white_cp()
-        .for_player(PlayerColor::White);
+    let evaluation_before_white_cp = ply.evaluation_before.to_clamped_white_cp();
+    let evaluation_after_white_cp = ply.evaluation_after.to_clamped_white_cp();
 
     FeatureVector {
         material_balance_white,
@@ -158,17 +158,17 @@ pub fn extract_features(ply: &AnalyzedPly) -> FeatureVector {
         best_move_rank,
         centipawn_loss: ply.centipawn_loss,
         expected_points_loss: ply.expected_points_loss,
-        evaluation_before_cp: eval_before_cp,
-        evaluation_after_cp: eval_after_cp,
+        evaluation_before_white_cp,
+        evaluation_after_white_cp,
         search_depth: ply.search_depth,
-        candidate_eval_gap_cp,
+        candidate_eval_gap_player_cp,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::WhiteCentipawns;
+    use crate::domain::{PlayerColor, WhiteCentipawns};
     use crate::engine::{CandidateLine, WhiteEvaluation};
 
     #[test]
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(fv.position_phase, PositionPhase::Opening);
         assert!(fv.is_best_move);
         assert_eq!(fv.best_move_rank, Some(1));
-        assert_eq!(fv.candidate_eval_gap_cp, Some(10));
+        assert_eq!(fv.candidate_eval_gap_player_cp, Some(10));
         assert_eq!(fv.material_balance_white, 0);
         assert!(!fv.is_capture);
     }

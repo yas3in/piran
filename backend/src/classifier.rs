@@ -35,7 +35,7 @@ pub struct ClassificationResult {
     pub reasons: Vec<ClassificationReason>,
 }
 
-/// Hybrid Classification Engine combining deterministic CPL/engine rules
+/// Hybrid classifier combining deterministic CPL/engine rules
 /// with calibrated predictions from a `MoveClassifierModel`.
 pub struct HybridClassifier {
     model: Arc<dyn MoveClassifierModel>,
@@ -113,8 +113,9 @@ impl HybridClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::WhiteCentipawns;
     use crate::features::PositionPhase;
-    use crate::ml_client::RuleFallbackModel;
+    use crate::ml_client::{FixedMockModel, RuleFallbackModel};
 
     fn sample_features(cpl: u32, is_best: bool) -> FeatureVector {
         FeatureVector {
@@ -132,10 +133,10 @@ mod tests {
             best_move_rank: if is_best { Some(1) } else { None },
             centipawn_loss: cpl,
             expected_points_loss: 0.0,
-            evaluation_before_cp: 20,
-            evaluation_after_cp: 20 - cpl as i32,
+            evaluation_before_white_cp: WhiteCentipawns(20),
+            evaluation_after_white_cp: WhiteCentipawns(20 - cpl as i32),
             search_depth: 18,
-            candidate_eval_gap_cp: None,
+            candidate_eval_gap_player_cp: None,
         }
     }
 
@@ -156,5 +157,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(blunder.classification, MoveClassification::Blunder);
+    }
+
+    #[tokio::test]
+    async fn overrides_disagreeing_model_prediction_with_engine_rule() {
+        let classifier = HybridClassifier::new(Arc::new(FixedMockModel::new(
+            MoveClassification::Brilliant,
+            0.90,
+        )));
+        let res = classifier
+            .classify(&sample_features(250, false))
+            .await
+            .unwrap();
+        assert_eq!(res.classification, MoveClassification::Blunder);
+        assert_eq!(res.ml_prediction, MoveClassification::Brilliant);
+        assert!(res
+            .reasons
+            .iter()
+            .any(|r| r.code == "ml_model_advisory_overridden_by_engine_rule"));
     }
 }

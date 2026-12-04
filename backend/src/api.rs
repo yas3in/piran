@@ -310,6 +310,18 @@ async fn start_analysis(
     Json(payload): Json<StartAnalysisRequest>,
 ) -> Result<(StatusCode, Json<StartAnalysisResponse>), ApiError> {
     let id = GameId(game_id);
+    let previous_job = {
+        let games = state.games.read().await;
+        games
+            .get(&id)
+            .ok_or_else(|| ApiError::NotFound(format!("game `{game_id}` not found")))?
+            .latest_job_id
+    };
+
+    if let Some(prev_id) = previous_job {
+        let _ = state.job_queue.cancel_job(prev_id).await;
+    }
+
     let parsed_game = {
         let games = state.games.read().await;
         games
@@ -504,7 +516,31 @@ mod tests {
             .await
             .unwrap();
 
-        // 4. Fetch report & single ply & current model
+        let job_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/analysis/{job_id_str}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(job_res.status(), StatusCode::OK);
+
+        let list_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/games")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_res.status(), StatusCode::OK);
+
+        // 4. Fetch report & single ply (both canonical /plies/ and /moves/ alias) & current model
         let report_res = app
             .clone()
             .oneshot(
@@ -528,6 +564,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ply_res.status(), StatusCode::OK);
+
+        let move_alias_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/games/{game_id}/moves/1"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(move_alias_res.status(), StatusCode::OK);
+
+        let missing_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/games/{}", Uuid::new_v4()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_res.status(), StatusCode::NOT_FOUND);
 
         let model_res = app
             .oneshot(

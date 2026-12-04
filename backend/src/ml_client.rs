@@ -11,8 +11,23 @@ use crate::features::FeatureVector;
 pub struct ModelMetadata {
     pub model_id: String,
     pub version: String,
+    pub feature_schema_version: String,
     pub status: String,
     pub supported_classes: Vec<MoveClassification>,
+}
+
+/// Language-independent HTTP/ONNX inference request payload.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InferenceRequest {
+    pub feature_schema_version: String,
+    pub features: FeatureVector,
+}
+
+/// Language-independent HTTP/ONNX inference response payload.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InferenceResponse {
+    pub model_version: String,
+    pub probabilities: BTreeMap<MoveClassification, f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,18 +74,9 @@ impl RuleFallbackModel {
             metadata: ModelMetadata {
                 model_id: "piran-rule-fallback".to_string(),
                 version: "0.1.0-baseline".to_string(),
+                feature_schema_version: "v1".to_string(),
                 status: "active".to_string(),
-                supported_classes: vec![
-                    MoveClassification::Best,
-                    MoveClassification::Excellent,
-                    MoveClassification::Good,
-                    MoveClassification::Inaccuracy,
-                    MoveClassification::Mistake,
-                    MoveClassification::Blunder,
-                    MoveClassification::Great,
-                    MoveClassification::Brilliant,
-                    MoveClassification::Miss,
-                ],
+                supported_classes: all_move_classes(),
             },
         }
     }
@@ -112,14 +118,65 @@ impl MoveClassifierModel for RuleFallbackModel {
     }
 }
 
-impl Ord for MoveClassification {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (*self as u8).cmp(&(*other as u8))
+/// Deterministic fixed-class model adapter for testing hybrid disagreement and overrides.
+pub struct FixedMockModel {
+    metadata: ModelMetadata,
+    fixed_class: MoveClassification,
+    confidence: f64,
+}
+
+impl FixedMockModel {
+    pub fn new(fixed_class: MoveClassification, confidence: f64) -> Self {
+        Self {
+            metadata: ModelMetadata {
+                model_id: "piran-fixed-mock".to_string(),
+                version: "0.0.1-test".to_string(),
+                feature_schema_version: "v1".to_string(),
+                status: "test".to_string(),
+                supported_classes: all_move_classes(),
+            },
+            fixed_class,
+            confidence,
+        }
     }
 }
 
-impl PartialOrd for MoveClassification {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
+#[async_trait]
+impl MoveClassifierModel for FixedMockModel {
+    fn metadata(&self) -> &ModelMetadata {
+        &self.metadata
     }
+
+    async fn predict(
+        &self,
+        _features: &FeatureVector,
+    ) -> Result<ClassProbabilities, MlClientError> {
+        let mut dist = BTreeMap::new();
+        let remainder = (1.0 - self.confidence).max(0.0) / 8.0;
+        for &class in &self.metadata.supported_classes {
+            dist.insert(
+                class,
+                if class == self.fixed_class {
+                    self.confidence
+                } else {
+                    remainder
+                },
+            );
+        }
+        Ok(ClassProbabilities { distribution: dist })
+    }
+}
+
+fn all_move_classes() -> Vec<MoveClassification> {
+    vec![
+        MoveClassification::Best,
+        MoveClassification::Excellent,
+        MoveClassification::Good,
+        MoveClassification::Inaccuracy,
+        MoveClassification::Mistake,
+        MoveClassification::Blunder,
+        MoveClassification::Great,
+        MoveClassification::Brilliant,
+        MoveClassification::Miss,
+    ]
 }
