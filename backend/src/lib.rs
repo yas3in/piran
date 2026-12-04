@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod api;
 pub mod chess;
+pub mod chesscom;
 pub mod classifier;
 pub mod config;
 pub mod database;

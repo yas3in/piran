@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -15,6 +15,7 @@ use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
+use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeChessComClient};
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
 use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
@@ -39,6 +40,7 @@ pub struct AppState {
     pub reports: Arc<RwLock<HashMap<GameId, GameReport>>>,
     pub job_queue: InMemoryJobQueue,
     pub model: Arc<dyn MoveClassifierModel>,
+    pub chesscom: Arc<dyn ChessComClient>,
     pub pgn_limits: PgnLimits,
 }
 
@@ -47,6 +49,7 @@ impl AppState {
         db_pool: Option<PgPool>,
         engine: Arc<dyn EngineAnalyzer>,
         model: Arc<dyn MoveClassifierModel>,
+        chesscom: Arc<dyn ChessComClient>,
         pgn_limits: PgnLimits,
     ) -> Self {
         Self {
@@ -55,6 +58,7 @@ impl AppState {
             reports: Arc::new(RwLock::new(HashMap::new())),
             job_queue: InMemoryJobQueue::new(engine),
             model,
+            chesscom,
             pgn_limits,
         }
     }
@@ -64,7 +68,8 @@ impl AppState {
             crate::domain::WhiteCentipawns(15),
         )));
         let model = Arc::new(RuleFallbackModel::new());
-        Self::new(None, engine, model, PgnLimits::default())
+        let chesscom = Arc::new(FakeChessComClient);
+        Self::new(None, engine, model, chesscom, PgnLimits::default())
     }
 }
 
@@ -101,6 +106,16 @@ impl From<JobError> for ApiError {
 impl From<ClassifierError> for ApiError {
     fn from(err: ClassifierError) -> Self {
         Self::Internal(err.to_string())
+    }
+}
+
+impl From<ChessComError> for ApiError {
+    fn from(err: ChessComError) -> Self {
+        match err {
+            ChessComError::InvalidUsername(_) => Self::BadRequest(err.to_string()),
+            ChessComError::PlayerNotFound(_) => Self::NotFound(err.to_string()),
+            ChessComError::Upstream(_) => Self::ServiceUnavailable(err.to_string()),
+        }
     }
 }
 
@@ -214,6 +229,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/analysis/{job_id}", get(get_job_status))
         .route("/api/v1/models/current", get(get_current_model))
+        .route(
+            "/api/v1/chesscom/players/{username}/games",
+            get(fetch_chesscom_player_games),
+        )
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
@@ -426,6 +445,24 @@ async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata>
     Json(state.model.metadata().clone())
 }
 
+#[derive(Debug, Deserialize)]
+struct ChessComGamesQuery {
+    #[serde(default)]
+    reviewed_only: bool,
+}
+
+async fn fetch_chesscom_player_games(
+    State(state): State<AppState>,
+    Path(username): Path<String>,
+    Query(query): Query<ChessComGamesQuery>,
+) -> Result<Json<ChessComPlayerGames>, ApiError> {
+    let mut data = state.chesscom.fetch_player_games(&username, 30).await?;
+    if query.reviewed_only {
+        data.games.retain(|g| g.has_chesscom_review);
+    }
+    Ok(Json(data))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,5 +636,52 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(model_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn fetches_chesscom_games_and_filters_reviewed_only() {
+        let app = router(AppState::for_testing());
+
+        let all_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/chesscom/players/hikaru/games")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(all_res.status(), StatusCode::OK);
+        let all_bytes = to_bytes(all_res.into_body(), 1024 * 64).await.unwrap();
+        let all_json: serde_json::Value = serde_json::from_slice(&all_bytes).unwrap();
+        assert_eq!(all_json["games"].as_array().unwrap().len(), 2);
+
+        let rev_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/chesscom/players/hikaru/games?reviewed_only=true")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rev_res.status(), StatusCode::OK);
+        let rev_bytes = to_bytes(rev_res.into_body(), 1024 * 64).await.unwrap();
+        let rev_json: serde_json::Value = serde_json::from_slice(&rev_bytes).unwrap();
+        assert_eq!(rev_json["games"].as_array().unwrap().len(), 1);
+        assert_eq!(rev_json["games"][0]["has_chesscom_review"], true);
+
+        let missing_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/chesscom/players/missinguser/games")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_res.status(), StatusCode::NOT_FOUND);
     }
 }

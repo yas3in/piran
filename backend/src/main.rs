@@ -5,6 +5,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use piran_backend::{
     api::{self, AppState},
+    chesscom::LiveChessComClient,
     config::AppConfig,
     database,
     engine::StockfishUciAdapter,
@@ -35,26 +36,41 @@ async fn main() -> ExitCode {
     let db_pool = match database::create_pool(&config.database_url).await {
         Ok(pool) => {
             if let Err(err) = database::run_migrations(&pool).await {
-                tracing::error!("database migration failed: {err}");
-                return ExitCode::FAILURE;
+                tracing::warn!("database migration failed ({err}); continuing without DB pool");
+                None
+            } else {
+                Some(pool)
             }
-            Some(pool)
         }
         Err(err) => {
-            tracing::error!("database connection failed: {err}");
-            return ExitCode::FAILURE;
+            tracing::warn!("PostgreSQL unavailable ({err}); starting in in-memory mode");
+            None
         }
     };
 
-    let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| "stockfish".to_string());
+    let stockfish_bin = std::env::var("STOCKFISH_PATH").unwrap_or_else(|_| {
+        if std::path::Path::new("/usr/games/stockfish").exists() {
+            "/usr/games/stockfish".to_string()
+        } else {
+            "stockfish".to_string()
+        }
+    });
+    tracing::info!("using Stockfish binary path: {stockfish_bin}");
     let engine = Arc::new(StockfishUciAdapter::new(stockfish_bin, 2, 128));
     let model = Arc::new(RuleFallbackModel::new());
+    let chesscom = match LiveChessComClient::new() {
+        Ok(c) => Arc::new(c),
+        Err(err) => {
+            tracing::error!("failed to initialize Chess.com HTTP client: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let limits = PgnLimits {
         max_bytes: config.max_pgn_bytes,
         max_plies: config.max_plies,
     };
 
-    let app = api::router(AppState::new(db_pool, engine, model, limits));
+    let app = api::router(AppState::new(db_pool, engine, model, chesscom, limits));
 
     let listener = match tokio::net::TcpListener::bind(config.server_addr).await {
         Ok(l) => l,

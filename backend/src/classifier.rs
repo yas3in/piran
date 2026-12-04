@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::domain::MoveClassification;
 use crate::features::FeatureVector;
-use crate::ml_client::{MlClientError, MoveClassifierModel};
+use crate::ml_client::{classify_by_ep_loss, MlClientError, MoveClassifierModel};
 
 #[derive(Debug, Error)]
 pub enum ClassifierError {
@@ -57,27 +57,8 @@ impl HybridClassifier {
         let probs = self.model.predict(features).await?;
         let (ml_prediction, ml_confidence) = probs.top_prediction();
 
-        let (rule_class, rule_code) = if features.is_best_move {
-            (MoveClassification::Best, "engine_best_move")
-        } else if features.centipawn_loss <= 10 {
-            (MoveClassification::Best, "cpl_within_best_threshold")
-        } else if features.centipawn_loss <= 30 {
-            (
-                MoveClassification::Excellent,
-                "cpl_within_excellent_threshold",
-            )
-        } else if features.centipawn_loss <= 60 {
-            (MoveClassification::Good, "cpl_within_good_threshold")
-        } else if features.centipawn_loss <= 100 {
-            (
-                MoveClassification::Inaccuracy,
-                "cpl_within_inaccuracy_threshold",
-            )
-        } else if features.centipawn_loss <= 200 {
-            (MoveClassification::Mistake, "cpl_within_mistake_threshold")
-        } else {
-            (MoveClassification::Blunder, "cpl_exceeds_blunder_threshold")
-        };
+        let (rule_class, rule_code) =
+            classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
 
         let mut reasons = vec![ClassificationReason {
             code: rule_code.to_string(),
@@ -117,7 +98,7 @@ mod tests {
     use crate::features::PositionPhase;
     use crate::ml_client::{FixedMockModel, RuleFallbackModel};
 
-    fn sample_features(cpl: u32, is_best: bool) -> FeatureVector {
+    fn sample_features(cpl: u32, ep_loss: f64, is_best: bool) -> FeatureVector {
         FeatureVector {
             material_balance_white: 0,
             white_piece_count: 16,
@@ -132,7 +113,7 @@ mod tests {
             is_best_move: is_best,
             best_move_rank: if is_best { Some(1) } else { None },
             centipawn_loss: cpl,
-            expected_points_loss: 0.0,
+            expected_points_loss: ep_loss,
             evaluation_before_white_cp: WhiteCentipawns(20),
             evaluation_after_white_cp: WhiteCentipawns(20 - cpl as i32),
             search_depth: 18,
@@ -141,19 +122,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn classifies_cpl_bands_with_rule_and_model_reasons() {
+    async fn classifies_ep_loss_bands_with_rule_and_model_reasons() {
         let classifier = HybridClassifier::new(Arc::new(RuleFallbackModel::new()));
 
         let best = classifier
-            .classify(&sample_features(0, true))
+            .classify(&sample_features(0, 0.0, true))
             .await
             .unwrap();
         assert_eq!(best.classification, MoveClassification::Best);
         assert!(best.reasons.iter().any(|r| r.source == ReasonSource::Rule));
         assert!(best.reasons.iter().any(|r| r.source == ReasonSource::Model));
 
+        // Even with 250 CPL, if already completely winning (+8 -> +5.5, ep_loss ~0.015),
+        // it should NOT be classified as a Blunder.
+        let winning_drop = classifier
+            .classify(&sample_features(250, 0.015, false))
+            .await
+            .unwrap();
+        assert_eq!(winning_drop.classification, MoveClassification::Excellent);
+
         let blunder = classifier
-            .classify(&sample_features(260, false))
+            .classify(&sample_features(260, 0.25, false))
             .await
             .unwrap();
         assert_eq!(blunder.classification, MoveClassification::Blunder);
@@ -166,7 +155,7 @@ mod tests {
             0.90,
         )));
         let res = classifier
-            .classify(&sample_features(250, false))
+            .classify(&sample_features(250, 0.25, false))
             .await
             .unwrap();
         assert_eq!(res.classification, MoveClassification::Blunder);

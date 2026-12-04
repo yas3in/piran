@@ -1,0 +1,244 @@
+import type { AnalysisLevel, JobStatus, MoveClassification } from '../types/piran';
+import type { Locale } from '../stores/reviewStore';
+
+export interface TranslationBundle {
+  brandName: string;
+  brandSubtitle: string;
+  navDashboard: string;
+  navReview: string;
+  themeDark: string;
+  themeLight: string;
+  dashboardTitle: string;
+  dashboardSubtitle: string;
+  pgnInputTitle: string;
+  pgnPlaceholder: string;
+  uploadPgnFile: string;
+  loadSamplePgn: string;
+  analyzeButton: string;
+  analyzingButton: string;
+  analysisLevelLabel: string;
+  recentGamesTitle: string;
+  noGamesYet: string;
+  analyzedGamesStat: string;
+  averageAccuracyStat: string;
+  activeModelStat: string;
+  openReview: string;
+  analyzedBadge: string;
+  pendingBadge: string;
+  pliesCount: string;
+  white: string;
+  black: string;
+  moveListTitle: string;
+  engineAnalysisTitle: string;
+  gameStatisticsTitle: string;
+  evaluationChartTitle: string;
+  evaluationLabel: string;
+  bestMoveLabel: string;
+  cplLabel: string;
+  epLossLabel: string;
+  depthLabel: string;
+  principalVariationLabel: string;
+  classificationLabel: string;
+  mlPredictionLabel: string;
+  reasonsLabel: string;
+  accuracyLabel: string;
+  flipBoard: string;
+  bestMoveArrow: string;
+  resetExploration: string;
+  exploringLine: string;
+  startPosition: string;
+  previousMove: string;
+  nextMove: string;
+  firstMove: string;
+  lastMove: string;
+  analysisProgress: string;
+  selectGamePrompt: string;
+  chessComLookupTitle: string;
+  chessComUsernamePlaceholder: string;
+  chessComFetchButton: string;
+  chessComFetching: string;
+  chessComReviewedOnly: string;
+  chessComReviewedBadge: string;
+  chessComNoGames: string;
+  chessComPublicApiNote: string;
+  levels: Record<AnalysisLevel, string>;
+  jobStatuses: Record<JobStatus, string>;
+  classifications: Record<MoveClassification, string>;
+}
+
+export const translations: Record<Locale, TranslationBundle> = {
+  en: {
+    brandName: 'Piran',
+    brandSubtitle: 'Chess Analysis',
+    navDashboard: 'Dashboard',
+    navReview: 'Game Review',
+    themeDark: 'Dark',
+    themeLight: 'Light',
+    dashboardTitle: 'Analysis Workspace',
+    dashboardSubtitle:
+      'Upload or paste a PGN to evaluate positions with Stockfish and inspect hybrid move classifications.',
+    pgnInputTitle: 'Import PGN',
+    pgnPlaceholder: 'Paste PGN text here (headers + moves)...',
+    uploadPgnFile: 'Upload PGN',
+    loadSamplePgn: 'Load Sample',
+    analyzeButton: 'Analyze Game',
+    analyzingButton: 'Starting...',
+    analysisLevelLabel: 'Analysis Level',
+    recentGamesTitle: 'Recent Games',
+    noGamesYet: 'No games analyzed yet. Import a PGN to start.',
+    analyzedGamesStat: 'Analyzed Games',
+    averageAccuracyStat: 'Games in Session',
+    activeModelStat: 'Classification Model',
+    openReview: 'Open Review',
+    analyzedBadge: 'Reviewed',
+    pendingBadge: 'Unanalyzed',
+    pliesCount: 'plies',
+    white: 'White',
+    black: 'Black',
+    moveListTitle: 'Move List',
+    engineAnalysisTitle: 'Engine Analysis',
+    gameStatisticsTitle: 'Game Statistics',
+    evaluationChartTitle: 'Evaluation Graph',
+    evaluationLabel: 'Evaluation',
+    bestMoveLabel: 'Best Move',
+    cplLabel: 'Centipawn Loss',
+    epLossLabel: 'EP Loss',
+    depthLabel: 'Search Depth',
+    principalVariationLabel: 'Principal Variation',
+    classificationLabel: 'Classification',
+    mlPredictionLabel: 'ML Prediction',
+    reasonsLabel: 'Reasons',
+    accuracyLabel: 'Accuracy',
+    flipBoard: 'Flip Board',
+    bestMoveArrow: 'Best Move Arrow',
+    resetExploration: 'Return to Game',
+    exploringLine: 'Exploring alternative line',
+    startPosition: 'Start',
+    previousMove: 'Prev',
+    nextMove: 'Next',
+    firstMove: 'First',
+    lastMove: 'Last',
+    analysisProgress: 'Analysis Progress',
+    selectGamePrompt: 'Select a game from the Dashboard to open Game Review.',
+    chessComLookupTitle: 'Fetch Games from Chess.com',
+    chessComUsernamePlaceholder: 'Enter Chess.com username (e.g. hikaru)...',
+    chessComFetchButton: 'Fetch Games',
+    chessComFetching: 'Fetching...',
+    chessComReviewedOnly: 'Reviewed on Chess.com only',
+    chessComReviewedBadge: 'Chess.com Reviewed',
+    chessComNoGames: 'No matching games found for this player.',
+    chessComPublicApiNote:
+      'Chess.com Public API provides game-level Accuracies for reviewed games; per-move ML training labels require authorized Game Review exports.',
+    levels: {
+      quick: 'Quick (D12)',
+      normal: 'Normal (D18)',
+      deep: 'Deep (D22)',
+    },
+    jobStatuses: {
+      pending: 'Pending',
+      queued: 'Queued',
+      running: 'Running',
+      completed: 'Completed',
+      failed: 'Failed',
+      cancelled: 'Cancelled',
+    },
+    classifications: {
+      best: 'Best',
+      excellent: 'Excellent',
+      good: 'Good',
+      inaccuracy: 'Inaccuracy',
+      mistake: 'Mistake',
+      blunder: 'Blunder',
+      great: 'Great',
+      brilliant: 'Brilliant',
+      miss: 'Miss',
+    },
+  },
+  fa: {
+    brandName: 'پیران',
+    brandSubtitle: 'تحلیل شطرنج',
+    navDashboard: 'داشبورد',
+    navReview: 'مرور بازی',
+    themeDark: 'تیره',
+    themeLight: 'روشن',
+    dashboardTitle: 'میز کار تحلیل',
+    dashboardSubtitle:
+      'متن یا داده PGN بازی خود را وارد کنید تا تمام موقعیت‌ها با Stockfish تحلیل و حرکت‌ها دسته‌بندی شوند.',
+    pgnInputTitle: 'ورود PGN',
+    pgnPlaceholder: 'متن PGN بازی (هدرها و حرکت‌ها) را اینجا قرار دهید...',
+    uploadPgnFile: 'آپلود PGN',
+    loadSamplePgn: 'نمونه بازی',
+    analyzeButton: 'تحلیل بازی',
+    analyzingButton: 'در حال شروع...',
+    analysisLevelLabel: 'سطح تحلیل',
+    recentGamesTitle: 'بازی‌های اخیر',
+    noGamesYet: 'هنوز بازی‌ای ثبت نشده است. برای شروع یک PGN وارد کنید.',
+    analyzedGamesStat: 'بازی‌های تحلیل‌شده',
+    averageAccuracyStat: 'کل بازی‌های نشست',
+    activeModelStat: 'مدل طبقه‌بندی',
+    openReview: 'مشاهده تحلیل',
+    analyzedBadge: 'تحلیل‌شده',
+    pendingBadge: 'در انتظار تحلیل',
+    pliesCount: 'نیم‌حرکت',
+    white: 'سفید',
+    black: 'سیاه',
+    moveListTitle: 'لیست حرکت‌ها',
+    engineAnalysisTitle: 'تحلیل موتور',
+    gameStatisticsTitle: 'آمار بازی',
+    evaluationChartTitle: 'نمودار ارزیابی',
+    evaluationLabel: 'ارزیابی',
+    bestMoveLabel: 'بهترین حرکت',
+    cplLabel: 'افت سانتی‌پاون',
+    epLossLabel: 'افت امتیاز مورد انتظار',
+    depthLabel: 'عمق جستجو',
+    principalVariationLabel: 'خط اصلی (PV)',
+    classificationLabel: 'دسته‌بندی',
+    mlPredictionLabel: 'پیش‌بینی مدل ML',
+    reasonsLabel: 'دلایل تصمیم',
+    accuracyLabel: 'دقت (Accuracy)',
+    flipBoard: 'چرخش صفحه',
+    bestMoveArrow: 'فلش بهترین حرکت',
+    resetExploration: 'بازگشت به بازی',
+    exploringLine: 'در حال بررسی حرکت جایگزین',
+    startPosition: 'شروع',
+    previousMove: 'قبلی',
+    nextMove: 'بعدی',
+    firstMove: 'ابتدا',
+    lastMove: 'انتها',
+    analysisProgress: 'پیشرفت تحلیل',
+    selectGamePrompt: 'برای مرور بازی، ابتدا یک بازی را از داشبورد انتخاب کنید.',
+    chessComLookupTitle: 'دریافت بازی‌ها از Chess.com',
+    chessComUsernamePlaceholder: 'نام کاربری Chess.com را وارد کنید (مثلاً hikaru)...',
+    chessComFetchButton: 'دریافت بازی‌ها',
+    chessComFetching: 'در حال دریافت...',
+    chessComReviewedOnly: 'فقط بازی‌های ریویوشده در Chess.com',
+    chessComReviewedBadge: 'ریویوشده در Chess.com',
+    chessComNoGames: 'بازی متناسبی برای این کاربر پیدا نشد.',
+    chessComPublicApiNote:
+      'API عمومی Chess.com دقت (Accuracy) بازی‌های ریویوشده را برمی‌گرداند؛ برچسب حرکت‌به‌حرکت برای آموزش مدل ML نیازمند خروجی مجاز Game Review است.',
+    levels: {
+      quick: 'سریع (عمق ۱۲)',
+      normal: 'استاندارد (عمق ۱۸)',
+      deep: 'عمیق (عمق ۲۲)',
+    },
+    jobStatuses: {
+      pending: 'در انتظار',
+      queued: 'در صف',
+      running: 'در حال اجرا',
+      completed: 'تکمیل‌شده',
+      failed: 'ناموفق',
+      cancelled: 'لغوشده',
+    },
+    classifications: {
+      best: 'بهترین',
+      excellent: 'عالی',
+      good: 'خوب',
+      inaccuracy: 'نادقیق',
+      mistake: 'اشتباه',
+      blunder: 'اشتباه فاحش',
+      great: 'درخشانِ مهم',
+      brilliant: 'شاهکار',
+      miss: 'فرصت ازدست‌رفته',
+    },
+  },
+};
