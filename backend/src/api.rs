@@ -1,26 +1,107 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use thiserror::Error;
+use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use uuid::Uuid;
 
+use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
+use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
+use crate::engine::{EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation};
+use crate::jobs::{InMemoryJobQueue, JobError};
+use crate::ml_client::{ModelMetadata, MoveClassifierModel, RuleFallbackModel};
+use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
+use crate::reports::{self, ClassifiedPly, GameReport};
+
+#[derive(Clone)]
+pub struct StoredGame {
+    pub id: GameId,
+    pub parsed: ParsedGame,
+    pub raw_pgn: String,
+    pub latest_job_id: Option<JobId>,
+}
 
 #[derive(Clone)]
 pub struct AppState {
     pub db_pool: Option<PgPool>,
+    pub games: Arc<RwLock<HashMap<GameId, StoredGame>>>,
+    pub reports: Arc<RwLock<HashMap<GameId, GameReport>>>,
+    pub job_queue: InMemoryJobQueue,
+    pub model: Arc<dyn MoveClassifierModel>,
+    pub pgn_limits: PgnLimits,
+}
+
+impl AppState {
+    pub fn new(
+        db_pool: Option<PgPool>,
+        engine: Arc<dyn EngineAnalyzer>,
+        model: Arc<dyn MoveClassifierModel>,
+        pgn_limits: PgnLimits,
+    ) -> Self {
+        Self {
+            db_pool,
+            games: Arc::new(RwLock::new(HashMap::new())),
+            reports: Arc::new(RwLock::new(HashMap::new())),
+            job_queue: InMemoryJobQueue::new(engine),
+            model,
+            pgn_limits,
+        }
+    }
+
+    pub fn for_testing() -> Self {
+        let engine = Arc::new(FakeEngineAdapter::new(WhiteEvaluation::Centipawns(
+            crate::domain::WhiteCentipawns(15),
+        )));
+        let model = Arc::new(RuleFallbackModel::new());
+        Self::new(None, engine, model, PgnLimits::default())
+    }
 }
 
 #[derive(Debug, Error)]
 pub enum ApiError {
     #[error("service dependency unavailable: {0}")]
     ServiceUnavailable(String),
+
+    #[error("invalid PGN: {0}")]
+    BadRequest(String),
+
+    #[error("resource not found: {0}")]
+    NotFound(String),
+
+    #[error("analysis not ready: {0}")]
+    Conflict(String),
+
+    #[error("internal classification error: {0}")]
+    Internal(String),
+}
+
+impl From<PgnError> for ApiError {
+    fn from(err: PgnError) -> Self {
+        Self::BadRequest(err.to_string())
+    }
+}
+
+impl From<JobError> for ApiError {
+    fn from(err: JobError) -> Self {
+        Self::NotFound(err.to_string())
+    }
+}
+
+impl From<ClassifierError> for ApiError {
+    fn from(err: ClassifierError) -> Self {
+        Self::Internal(err.to_string())
+    }
 }
 
 #[derive(Serialize)]
@@ -30,10 +111,20 @@ struct ErrorBody {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, msg) = match &self {
-            Self::ServiceUnavailable(detail) => (StatusCode::SERVICE_UNAVAILABLE, detail.clone()),
+        let status = match &self {
+            Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (status, Json(ErrorBody { error: msg })).into_response()
+        (
+            status,
+            Json(ErrorBody {
+                error: self.to_string(),
+            }),
+        )
+            .into_response()
     }
 }
 
@@ -45,9 +136,84 @@ pub struct HealthResponse {
     pub database: &'static str,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CreateGameRequest {
+    pub pgn: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateGameResponse {
+    pub game_id: GameId,
+    pub headers: GameHeaders,
+    pub initial_fen: String,
+    pub total_plies: usize,
+    pub result: GameResult,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GameSummary {
+    pub game_id: GameId,
+    pub white: String,
+    pub black: String,
+    pub result: GameResult,
+    pub total_plies: usize,
+    pub has_report: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GameDetailResponse {
+    pub game_id: GameId,
+    pub headers: GameHeaders,
+    pub initial_fen: String,
+    pub result: GameResult,
+    pub plies: Vec<pgn::ParsedPly>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StartAnalysisRequest {
+    #[serde(default = "default_level")]
+    pub level: AnalysisLevel,
+}
+
+fn default_level() -> AnalysisLevel {
+    AnalysisLevel::Normal
+}
+
+#[derive(Debug, Serialize)]
+pub struct StartAnalysisResponse {
+    pub job_id: JobId,
+    pub game_id: GameId,
+    pub status: JobStatus,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JobStatusResponse {
+    pub job_id: JobId,
+    pub game_id: GameId,
+    pub status: JobStatus,
+    pub progress: u8,
+    pub error_message: Option<String>,
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health_handler))
+        .route("/api/v1/games", post(create_game).get(list_games))
+        .route("/api/v1/games/{game_id}", get(get_game))
+        .route(
+            "/api/v1/games/{game_id}/analysis",
+            post(start_analysis).get(get_game_analysis),
+        )
+        .route(
+            "/api/v1/games/{game_id}/plies/{ply_index}",
+            get(get_ply_analysis),
+        )
+        .route(
+            "/api/v1/games/{game_id}/moves/{ply_index}",
+            get(get_ply_analysis),
+        )
+        .route("/api/v1/analysis/{job_id}", get(get_job_status))
+        .route("/api/v1/models/current", get(get_current_model))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
@@ -72,15 +238,194 @@ async fn health_handler(State(state): State<AppState>) -> Result<Json<HealthResp
     }))
 }
 
+async fn create_game(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateGameRequest>,
+) -> Result<(StatusCode, Json<CreateGameResponse>), ApiError> {
+    let parsed = pgn::parse_pgn(&payload.pgn, state.pgn_limits)?;
+    let game_id = GameId::new();
+
+    let response = CreateGameResponse {
+        game_id,
+        headers: parsed.headers.clone(),
+        initial_fen: parsed.initial_fen.clone(),
+        total_plies: parsed.plies.len(),
+        result: parsed.result.clone(),
+    };
+
+    state.games.write().await.insert(
+        game_id,
+        StoredGame {
+            id: game_id,
+            parsed,
+            raw_pgn: payload.pgn,
+            latest_job_id: None,
+        },
+    );
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+async fn list_games(State(state): State<AppState>) -> Json<Vec<GameSummary>> {
+    let games = state.games.read().await;
+    let reports = state.reports.read().await;
+
+    let summaries = games
+        .values()
+        .map(|g| GameSummary {
+            game_id: g.id,
+            white: g.parsed.headers.white.clone(),
+            black: g.parsed.headers.black.clone(),
+            result: g.parsed.result.clone(),
+            total_plies: g.parsed.plies.len(),
+            has_report: reports.contains_key(&g.id),
+        })
+        .collect();
+
+    Json(summaries)
+}
+
+async fn get_game(
+    State(state): State<AppState>,
+    Path(game_id): Path<Uuid>,
+) -> Result<Json<GameDetailResponse>, ApiError> {
+    let id = GameId(game_id);
+    let games = state.games.read().await;
+    let game = games
+        .get(&id)
+        .ok_or_else(|| ApiError::NotFound(format!("game `{game_id}` not found")))?;
+
+    Ok(Json(GameDetailResponse {
+        game_id: game.id,
+        headers: game.parsed.headers.clone(),
+        initial_fen: game.parsed.initial_fen.clone(),
+        result: game.parsed.result.clone(),
+        plies: game.parsed.plies.clone(),
+    }))
+}
+
+async fn start_analysis(
+    State(state): State<AppState>,
+    Path(game_id): Path<Uuid>,
+    Json(payload): Json<StartAnalysisRequest>,
+) -> Result<(StatusCode, Json<StartAnalysisResponse>), ApiError> {
+    let id = GameId(game_id);
+    let parsed_game = {
+        let games = state.games.read().await;
+        games
+            .get(&id)
+            .ok_or_else(|| ApiError::NotFound(format!("game `{game_id}` not found")))?
+            .parsed
+            .clone()
+    };
+
+    let job_id = state
+        .job_queue
+        .enqueue_analysis(id, parsed_game, payload.level)
+        .await;
+
+    if let Some(game) = state.games.write().await.get_mut(&id) {
+        game.latest_job_id = Some(job_id);
+    }
+    state.reports.write().await.remove(&id);
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(StartAnalysisResponse {
+            job_id,
+            game_id: id,
+            status: JobStatus::Queued,
+        }),
+    ))
+}
+
+async fn get_job_status(
+    State(state): State<AppState>,
+    Path(job_id): Path<Uuid>,
+) -> Result<Json<JobStatusResponse>, ApiError> {
+    let snap = state.job_queue.get_job(JobId(job_id)).await?;
+    Ok(Json(JobStatusResponse {
+        job_id: snap.job_id,
+        game_id: snap.game_id,
+        status: snap.status,
+        progress: snap.progress,
+        error_message: snap.error_message,
+    }))
+}
+
+async fn ensure_report_built(state: &AppState, game_id: GameId) -> Result<GameReport, ApiError> {
+    if let Some(existing) = state.reports.read().await.get(&game_id).cloned() {
+        return Ok(existing);
+    }
+
+    let latest_job_id = {
+        let games = state.games.read().await;
+        let game = games
+            .get(&game_id)
+            .ok_or_else(|| ApiError::NotFound(format!("game `{}` not found", game_id.0)))?;
+        game.latest_job_id
+            .ok_or_else(|| ApiError::Conflict("analysis has not been requested".to_string()))?
+    };
+
+    let snap = state.job_queue.get_job(latest_job_id).await?;
+    match snap.status {
+        JobStatus::Completed => {
+            let raw = snap
+                .result
+                .ok_or_else(|| ApiError::Internal("completed job missing output".to_string()))?;
+            let classifier = HybridClassifier::new(Arc::clone(&state.model));
+            let report = reports::build_game_report(game_id, raw, &classifier).await?;
+            state.reports.write().await.insert(game_id, report.clone());
+            Ok(report)
+        }
+        JobStatus::Failed => Err(ApiError::Internal(
+            snap.error_message
+                .unwrap_or_else(|| "analysis job failed".to_string()),
+        )),
+        JobStatus::Cancelled => Err(ApiError::Conflict("analysis job was cancelled".to_string())),
+        JobStatus::Pending | JobStatus::Queued | JobStatus::Running => Err(ApiError::Conflict(
+            "analysis job is still running".to_string(),
+        )),
+    }
+}
+
+async fn get_game_analysis(
+    State(state): State<AppState>,
+    Path(game_id): Path<Uuid>,
+) -> Result<Json<GameReport>, ApiError> {
+    let report = ensure_report_built(&state, GameId(game_id)).await?;
+    Ok(Json(report))
+}
+
+async fn get_ply_analysis(
+    State(state): State<AppState>,
+    Path((game_id, ply_index)): Path<(Uuid, usize)>,
+) -> Result<Json<ClassifiedPly>, ApiError> {
+    let report = ensure_report_built(&state, GameId(game_id)).await?;
+    let ply = report
+        .plies
+        .into_iter()
+        .find(|p| p.analysis.ply_index == ply_index)
+        .ok_or_else(|| ApiError::NotFound(format!("ply `{ply_index}` not found")))?;
+    Ok(Json(ply))
+}
+
+async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata> {
+    Json(state.model.metadata().clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, http::Request};
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
     use tower::util::ServiceExt;
 
     #[tokio::test]
     async fn health_endpoint_returns_ok_without_db_pool() {
-        let app = router(AppState { db_pool: None });
+        let app = router(AppState::for_testing());
         let response = app
             .oneshot(
                 Request::builder()
@@ -92,5 +437,107 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn full_game_upload_analysis_and_report_flow() {
+        let state = AppState::for_testing();
+        let app = router(state.clone());
+
+        // 1. Reject invalid PGN
+        let bad_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/games")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"pgn":"   "}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+
+        // 2. Upload valid PGN
+        let create_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/games")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"pgn":"[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 *"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_res.status(), StatusCode::CREATED);
+        let bytes = to_bytes(create_res.into_body(), 1024 * 64).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let game_id = created["game_id"].as_str().unwrap();
+
+        // 3. Start analysis
+        let start_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/games/{game_id}/analysis"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"level":"quick"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(start_res.status(), StatusCode::ACCEPTED);
+        let start_bytes = to_bytes(start_res.into_body(), 1024 * 64).await.unwrap();
+        let started: serde_json::Value = serde_json::from_slice(&start_bytes).unwrap();
+        let job_id_str = started["job_id"].as_str().unwrap();
+        let job_uuid: Uuid = job_id_str.parse().unwrap();
+
+        state
+            .job_queue
+            .await_completion(JobId(job_uuid))
+            .await
+            .unwrap();
+
+        // 4. Fetch report & single ply & current model
+        let report_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/games/{game_id}/analysis"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(report_res.status(), StatusCode::OK);
+
+        let ply_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/games/{game_id}/plies/1"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ply_res.status(), StatusCode::OK);
+
+        let model_res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/models/current")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(model_res.status(), StatusCode::OK);
     }
 }
