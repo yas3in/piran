@@ -4,6 +4,8 @@ import type { AnalysisLevel, PlayerColor } from '../types/piran';
 export type Locale = 'en' | 'fa';
 export type Theme = 'dark' | 'light';
 export type PageView = 'dashboard' | 'review';
+export type PieceSet = 'maestro' | 'cburnett' | 'merida' | 'alpha' | 'staunty';
+export type BoardTheme = 'piran' | 'classic' | 'walnut' | 'slate';
 
 interface ReviewState {
   locale: Locale;
@@ -16,6 +18,8 @@ interface ReviewState {
   showBestMoveArrow: boolean;
   analysisLevel: AnalysisLevel;
   explorationFen: string | null;
+  pieceSet: PieceSet;
+  boardTheme: BoardTheme;
 
   setLocale: (locale: Locale) => void;
   toggleTheme: () => void;
@@ -27,6 +31,8 @@ interface ReviewState {
   toggleBestMoveArrow: () => void;
   setAnalysisLevel: (level: AnalysisLevel) => void;
   setExplorationFen: (fen: string | null) => void;
+  setPieceSet: (pieceSet: PieceSet) => void;
+  setBoardTheme: (boardTheme: BoardTheme) => void;
 }
 
 export const useReviewStore = create<ReviewState>((set) => ({
@@ -40,6 +46,8 @@ export const useReviewStore = create<ReviewState>((set) => ({
   showBestMoveArrow: true,
   analysisLevel: 'normal',
   explorationFen: null,
+  pieceSet: 'maestro',
+  boardTheme: 'piran',
 
   setLocale: (locale) => set({ locale }),
   toggleTheme: () =>
@@ -64,4 +72,6 @@ export const useReviewStore = create<ReviewState>((set) => ({
     set((state) => ({ showBestMoveArrow: !state.showBestMoveArrow })),
   setAnalysisLevel: (analysisLevel) => set({ analysisLevel }),
   setExplorationFen: (explorationFen) => set({ explorationFen }),
+  setPieceSet: (pieceSet) => set({ pieceSet }),
+  setBoardTheme: (boardTheme) => set({ boardTheme }),
 }));

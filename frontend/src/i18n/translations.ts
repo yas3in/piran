@@ -1,5 +1,5 @@
 import type { AnalysisLevel, JobStatus, MoveClassification } from '../types/piran';
-import type { Locale } from '../stores/reviewStore';
+import type { BoardTheme, Locale } from '../stores/reviewStore';
 
 export interface TranslationBundle {
   brandName: string;
@@ -61,6 +61,9 @@ export interface TranslationBundle {
   chessComReviewedBadge: string;
   chessComNoGames: string;
   chessComPublicApiNote: string;
+  pieceSetLabel: string;
+  boardThemeLabel: string;
+  boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
   classifications: Record<MoveClassification, string>;
@@ -129,6 +132,14 @@ export const translations: Record<Locale, TranslationBundle> = {
     chessComNoGames: 'No matching games found for this player.',
     chessComPublicApiNote:
       'Chess.com Public API provides game-level Accuracies for reviewed games; per-move ML training labels require authorized Game Review exports.',
+    pieceSetLabel: 'Pieces',
+    boardThemeLabel: 'Board',
+    boardThemes: {
+      piran: 'Piran Teal',
+      classic: 'Classic Green',
+      walnut: 'Walnut',
+      slate: 'Slate',
+    },
     levels: {
       quick: 'Quick (D12)',
       normal: 'Normal (D18)',
@@ -216,6 +227,14 @@ export const translations: Record<Locale, TranslationBundle> = {
     chessComNoGames: 'بازی متناسبی برای این کاربر پیدا نشد.',
     chessComPublicApiNote:
       'API عمومی Chess.com دقت (Accuracy) بازی‌های ریویوشده را برمی‌گرداند؛ برچسب حرکت‌به‌حرکت برای آموزش مدل ML نیازمند خروجی مجاز Game Review است.',
+    pieceSetLabel: 'مهره‌ها',
+    boardThemeLabel: 'تم صفحه',
+    boardThemes: {
+      piran: 'پیران (فیروزه‌ای)',
+      classic: 'سبز کلاسیک',
+      walnut: 'چوب گردو',
+      slate: 'خاکستری',
+    },
     levels: {
       quick: 'سریع (عمق ۱۲)',
       normal: 'استاندارد (عمق ۱۸)',

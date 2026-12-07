@@ -9,7 +9,7 @@ use piran_backend::{
     config::AppConfig,
     database,
     engine::StockfishUciAdapter,
-    ml_client::RuleFallbackModel,
+    ml_client::{HttpMlClientAdapter, MoveClassifierModel, RuleFallbackModel},
     pgn::PgnLimits,
 };
 
@@ -57,7 +57,19 @@ async fn main() -> ExitCode {
     });
     tracing::info!("using Stockfish binary path: {stockfish_bin}");
     let engine = Arc::new(StockfishUciAdapter::new(stockfish_bin, 2, 128));
-    let model = Arc::new(RuleFallbackModel::new());
+    let model: Arc<dyn MoveClassifierModel> = match std::env::var("ML_SERVICE_URL") {
+        Ok(url) if !url.trim().is_empty() => {
+            tracing::info!("using HTTP ML inference service at {url}");
+            match HttpMlClientAdapter::new(url, "1.0.0") {
+                Ok(adapter) => Arc::new(adapter),
+                Err(err) => {
+                    tracing::warn!("ML client init failed ({err}); falling back to baseline");
+                    Arc::new(RuleFallbackModel::new())
+                }
+            }
+        }
+        _ => Arc::new(RuleFallbackModel::new()),
+    };
     let chesscom = match LiveChessComClient::new() {
         Ok(c) => Arc::new(c),
         Err(err) => {

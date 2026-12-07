@@ -28,11 +28,15 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     boardOrientation,
     showBestMoveArrow,
     explorationFen,
+    pieceSet,
+    boardTheme,
     setActiveJobId,
     setSelectedPlyIndex,
     flipBoard,
     toggleBestMoveArrow,
     setExplorationFen,
+    setPieceSet,
+    setBoardTheme,
   } = useReviewStore();
 
   const gameQuery = useQuery({
@@ -193,12 +197,16 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
             isExploring={Boolean(explorationFen)}
             totalPlies={totalPlies}
             selectedPlyIndex={selectedPlyIndex}
+            pieceSet={pieceSet}
+            boardTheme={boardTheme}
             t={t}
             onSelectPly={(idx) => setSelectedPlyIndex(Math.max(0, Math.min(totalPlies, idx)))}
             onFlipBoard={flipBoard}
             onToggleBestMoveArrow={toggleBestMoveArrow}
             onExploreMove={setExplorationFen}
             onResetExploration={() => setExplorationFen(null)}
+            onChangePieceSet={setPieceSet}
+            onChangeBoardTheme={setBoardTheme}
           />
 
           {/* Mobile Tab Switcher */}
