@@ -73,6 +73,12 @@ export interface TranslationBundle {
   coachThinking: string;
   analyzeInReview: string;
   gameOverLabel: string;
+  checkAlert: string;
+  checkmateAlert: string;
+  whiteWins: string;
+  blackWins: string;
+  soundOn: string;
+  soundOff: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -155,6 +161,12 @@ export const translations: Record<Locale, TranslationBundle> = {
     coachThinking: 'Coach is thinking...',
     analyzeInReview: 'Analyze in Game Review',
     gameOverLabel: 'Game Over',
+    checkAlert: 'Check!',
+    checkmateAlert: 'Checkmate!',
+    whiteWins: 'White wins by checkmate',
+    blackWins: 'Black wins by checkmate',
+    soundOn: 'Sound On',
+    soundOff: 'Muted',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -261,6 +273,12 @@ export const translations: Record<Locale, TranslationBundle> = {
     coachThinking: 'استاد در حال فکر کردن...',
     analyzeInReview: 'تحلیل کامل در Game Review',
     gameOverLabel: 'پایان بازی',
+    checkAlert: 'کیش!',
+    checkmateAlert: 'کیش و مات!',
+    whiteWins: 'سفید با کیش و مات برنده شد',
+    blackWins: 'سیاه با کیش و مات برنده شد',
+    soundOn: 'صدا روشن',
+    soundOff: 'بی‌صدا',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

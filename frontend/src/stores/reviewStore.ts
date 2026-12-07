@@ -22,6 +22,7 @@ interface ReviewState {
   pieceSet: PieceSet;
   boardTheme: BoardTheme;
   selectedCoachId: CoachId;
+  soundEnabled: boolean;
 
   setLocale: (locale: Locale) => void;
   toggleTheme: () => void;
@@ -36,6 +37,7 @@ interface ReviewState {
   setPieceSet: (pieceSet: PieceSet) => void;
   setBoardTheme: (boardTheme: BoardTheme) => void;
   setSelectedCoachId: (coachId: CoachId) => void;
+  toggleSound: () => void;
 }
 
 export const useReviewStore = create<ReviewState>((set) => ({
@@ -52,6 +54,7 @@ export const useReviewStore = create<ReviewState>((set) => ({
   pieceSet: 'maestro',
   boardTheme: 'piran',
   selectedCoachId: 'mustache',
+  soundEnabled: true,
 
   setLocale: (locale) => set({ locale }),
   toggleTheme: () =>
@@ -79,4 +82,5 @@ export const useReviewStore = create<ReviewState>((set) => ({
   setPieceSet: (pieceSet) => set({ pieceSet }),
   setBoardTheme: (boardTheme) => set({ boardTheme }),
   setSelectedCoachId: (selectedCoachId) => set({ selectedCoachId }),
+  toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
 }));

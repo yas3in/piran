@@ -1,18 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Crown,
   Navigation,
   RefreshCw,
   RotateCcw,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { TranslationBundle } from '../i18n/translations';
-import type { BoardTheme, PieceSet } from '../stores/reviewStore';
+import { type BoardTheme, type PieceSet, useReviewStore } from '../stores/reviewStore';
 import type { PlayerColor, WhiteEvaluation } from '../types/piran';
 import { evalToWhiteBarPercent, formatWhiteEval } from '../utils/chessHelpers';
+import {
+  playCaptureSound,
+  playCheckmateSound,
+  playCheckSound,
+  playMoveSound,
+} from '../utils/soundEffects';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -96,6 +106,8 @@ export function ChessBoardPanel({
   onChangeBoardTheme,
 }: ChessBoardPanelProps) {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const { soundEnabled, toggleSound } = useReviewStore();
+  const prevFenRef = useRef<string>(fen);
 
   const chess = useMemo(() => {
     try {
@@ -104,6 +116,53 @@ export function ChessBoardPanel({
       return new Chess();
     }
   }, [fen]);
+
+  const isInCheck = chess.isCheck();
+  const isCheckmate = chess.isCheckmate();
+
+  // Locate the checked King's square for red glow/pulse effect
+  const checkedKingSquare = useMemo(() => {
+    if (!isInCheck) return null;
+    const targetColor = chess.turn();
+    for (const r of RANKS) {
+      for (const f of FILES) {
+        const sq = `${f}${r}` as Square;
+        const p = chess.get(sq);
+        if (p && p.type === 'k' && p.color === targetColor) {
+          return sq;
+        }
+      }
+    }
+    return null;
+  }, [chess, isInCheck]);
+
+  // Play crisp Web Audio sound effects when the board position changes
+  useEffect(() => {
+    if (prevFenRef.current === fen) return;
+    const prevFen = prevFenRef.current;
+    prevFenRef.current = fen;
+    if (!soundEnabled) return;
+
+    if (isCheckmate) {
+      playCheckmateSound();
+      return;
+    }
+    if (isInCheck) {
+      playCheckSound();
+      return;
+    }
+
+    // Detect capture by counting pieces between prevFen and current board
+    const countPieces = (fenStr: string) => {
+      const boardPart = fenStr.split(' ')[0] ?? '';
+      return boardPart.replace(/[^pnbrqkPNBRQK]/g, '').length;
+    };
+    if (countPieces(fen) < countPieces(prevFen)) {
+      playCaptureSound();
+    } else {
+      playMoveSound();
+    }
+  }, [fen, isCheckmate, isInCheck, soundEnabled]);
 
   const legalTargets = useMemo(() => {
     if (!selectedSquare) return new Set<string>();
@@ -219,7 +278,20 @@ export function ChessBoardPanel({
                   >
                     {/* Last move gold highlight */}
                     {isLast && !isSelected && (
-                      <span className="pointer-events-none absolute inset-0 bg-[#ffd24d]/45" />
+                      <span className="pointer-events-none absolute inset-0 bg-[#ffd24d]/45 transition-opacity duration-150" />
+                    )}
+
+                    {/* Check / Checkmate crimson king glow */}
+                    {sq === checkedKingSquare && (
+                      <span
+                        className={`pointer-events-none absolute inset-0 ${
+                          isCheckmate ? 'animate-pulse' : ''
+                        }`}
+                        style={{
+                          background:
+                            'radial-gradient(circle, rgba(239,68,68,0.92) 0%, rgba(220,38,38,0.55) 55%, rgba(220,38,38,0) 78%)',
+                        }}
+                      />
                     )}
                     {/* Coordinates */}
                     {fIdx === 0 && (
@@ -256,7 +328,7 @@ export function ChessBoardPanel({
                         src={`/pieces/${pieceSet}/${piece.color}${piece.type.toUpperCase()}.svg`}
                         alt={`${piece.color}${piece.type}`}
                         draggable={false}
-                        className="pointer-events-none relative z-10 h-[84%] w-[84%] select-none object-contain"
+                        className="pointer-events-none relative z-10 h-[84%] w-[84%] select-none object-contain transition-transform duration-150 ease-out active:scale-95"
                       />
                     )}
                   </button>
@@ -299,6 +371,24 @@ export function ChessBoardPanel({
           )}
         </div>
       </div>
+
+      {/* Check / Checkmate Alert Banner */}
+      {isCheckmate ? (
+        <div className="flex items-center justify-between rounded-md border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-400">
+          <span className="inline-flex items-center gap-2">
+            <Crown className="h-4 w-4 text-rose-400" />
+            <span>{t.checkmateAlert}</span>
+          </span>
+          <span className="text-[11px]">
+            {chess.turn() === 'w' ? t.blackWins : t.whiteWins}
+          </span>
+        </div>
+      ) : isInCheck ? (
+        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-400">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          <span>{t.checkAlert}</span>
+        </div>
+      ) : null}
 
       {/* Exploration Banner */}
       {isExploring && (
@@ -398,6 +488,20 @@ export function ChessBoardPanel({
             <Navigation className="h-3.5 w-3.5" />
             {t.bestMoveArrow}
           </button>
+          <button
+            type="button"
+            onClick={toggleSound}
+            title={soundEnabled ? t.soundOn : t.soundOff}
+            aria-label={soundEnabled ? t.soundOn : t.soundOff}
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onFlipBoard}
