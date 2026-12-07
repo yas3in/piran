@@ -129,7 +129,14 @@ export function ChessBoardPanel({
   const lastTo = lastMoveUci && lastMoveUci.length >= 4 ? lastMoveUci.slice(2, 4) : null;
 
   const bestArrow = useMemo(() => {
-    if (!showBestMoveArrow || !bestMoveUci || bestMoveUci.length < 4) return null;
+    if (
+      !showBestMoveArrow ||
+      !bestMoveUci ||
+      bestMoveUci.length < 4 ||
+      bestMoveUci === lastMoveUci
+    ) {
+      return null;
+    }
     const from = squareToCoords(bestMoveUci.slice(0, 2), orientation);
     const to = squareToCoords(bestMoveUci.slice(2, 4), orientation);
     if (!from || !to) return null;

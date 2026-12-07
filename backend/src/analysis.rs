@@ -169,25 +169,34 @@ where
             (res.lines, eval)
         };
 
-        let cpl = WhiteCentipawns::centipawn_loss(
-            prev_eval.to_clamped_white_cp(),
-            after_eval.to_clamped_white_cp(),
-            ply.player_color,
-        );
+        let best_line = prev_lines.first();
+        let best_move_uci = best_line
+            .map(|l| l.best_move_uci.clone())
+            .unwrap_or_else(|| ply.uci.clone());
+        let played_best_move = ply.uci == best_move_uci;
+
+        let cpl = if played_best_move {
+            0
+        } else {
+            WhiteCentipawns::centipawn_loss(
+                prev_eval.to_clamped_white_cp(),
+                after_eval.to_clamped_white_cp(),
+                ply.player_color,
+            )
+        };
 
         let ep_before = expected_points_from_white_eval(prev_eval);
         let ep_after = expected_points_from_white_eval(after_eval);
-        let ep_loss = ExpectedPoints::loss(ep_before, ep_after, ply.player_color);
+        let ep_loss = if played_best_move {
+            0.0
+        } else {
+            ExpectedPoints::loss(ep_before, ep_after, ply.player_color)
+        };
 
         match ply.player_color {
             PlayerColor::White => white_ep_losses.push(ep_loss),
             PlayerColor::Black => black_ep_losses.push(ep_loss),
         }
-
-        let best_line = prev_lines.first();
-        let best_move_uci = best_line
-            .map(|l| l.best_move_uci.clone())
-            .unwrap_or_else(|| ply.uci.clone());
         let search_depth = best_line.map(|l| l.depth).unwrap_or(0);
         let nodes = best_line.map(|l| l.nodes).unwrap_or(0);
         let principal_variation = best_line
@@ -248,7 +257,7 @@ mod tests {
 [Black "B"]
 [Result "*"]
 
-1. e4 e5 *
+1. d4 e5 *
 "#;
         let parsed = parse_pgn(pgn, PgnLimits::default()).unwrap();
         let fake = FakeEngineAdapter::new(WhiteEvaluation::Centipawns(WhiteCentipawns(20)));
@@ -306,7 +315,7 @@ mod tests {
 [Black "B"]
 [Result "*"]
 
-1. e4 e5 *
+1. d4 e5 *
 "#;
         let parsed = parse_pgn(pgn, PgnLimits::default()).unwrap();
         let fake = FakeEngineAdapter::new(WhiteEvaluation::Centipawns(WhiteCentipawns(0)));
