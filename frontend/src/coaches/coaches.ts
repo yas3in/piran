@@ -2,7 +2,7 @@ import type { Locale } from '../stores/reviewStore';
 import type { ClassifiedPly } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
-export type CoachId = 'mustache' | 'bober';
+export type CoachId = 'mustache' | 'bober' | 'matin-khan';
 
 export interface CoachProfile {
   id: CoachId;
@@ -36,6 +36,18 @@ export const COACHES: CoachProfile[] = [
       fa: 'مربی استراتژیک و پوزیشنی',
     },
   },
+  {
+    id: 'matin-khan',
+    avatar: '/coaches/matin-khan.jpg',
+    name: {
+      en: 'Matin Khan',
+      fa: 'استاد متین خان',
+    },
+    title: {
+      en: 'Calculation & Endgame Coach',
+      fa: 'مربی محاسبه و آخربازی',
+    },
+  },
 ];
 
 export function getCoachById(id: CoachId): CoachProfile {
@@ -49,25 +61,31 @@ export function generateCoachCommentary(
   whiteAccuracy?: number,
   blackAccuracy?: number,
 ): string {
-  const isBober = coachId === 'bober';
-
   if (!ply) {
     if (locale === 'fa') {
       const accNote =
         whiteAccuracy !== undefined && blackAccuracy !== undefined
           ? ` دقت سفید ${whiteAccuracy.toFixed(1)}٪ و سیاه ${blackAccuracy.toFixed(1)}٪ بود.`
           : '';
-      return isBober
-        ? `درود! من استاد بوبر هستم. بیا ساختار و طرح بازی را حرکت‌به‌حرکت بررسی کنیم.${accNote}`
-        : `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
+      if (coachId === 'bober') {
+        return `درود! من استاد بوبر هستم. بیا ساختار و طرح بازی را حرکت‌به‌حرکت بررسی کنیم.${accNote}`;
+      }
+      if (coachId === 'matin-khan') {
+        return `خوش آمدی! من متین خان هستم. بیایید محاسبه‌ها و لحظات حساس بازی را دقیق چک کنیم.${accNote}`;
+      }
+      return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
       whiteAccuracy !== undefined && blackAccuracy !== undefined
         ? ` White played at ${whiteAccuracy.toFixed(1)}% accuracy and Black at ${blackAccuracy.toFixed(1)}%.`
         : '';
-    return isBober
-      ? `Hello! I'm Coach Bober. Let's analyze the plans and positional flow move by move.${accNote}`
-      : `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
+    if (coachId === 'bober') {
+      return `Hello! I'm Coach Bober. Let's analyze the plans and positional flow move by move.${accNote}`;
+    }
+    if (coachId === 'matin-khan') {
+      return `Welcome! I'm Matin Khan. Let's calculate the critical moments of this game together.${accNote}`;
+    }
+    return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
 
   const { analysis, classification } = ply;
