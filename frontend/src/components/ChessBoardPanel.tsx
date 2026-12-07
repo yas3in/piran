@@ -9,26 +9,44 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
+import type { TranslationBundle } from '../i18n/translations';
+import type { BoardTheme, PieceSet } from '../stores/reviewStore';
 import type { PlayerColor, WhiteEvaluation } from '../types/piran';
 import { evalToWhiteBarPercent, formatWhiteEval } from '../utils/chessHelpers';
-import type { TranslationBundle } from '../i18n/translations';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
-const PIECE_GLYPHS: Record<string, string> = {
-  wp: '♙',
-  wn: '♘',
-  wb: '♗',
-  wr: '♖',
-  wq: '♕',
-  wk: '♔',
-  bp: '♟',
-  bn: '♞',
-  bb: '♝',
-  br: '♜',
-  bq: '♛',
-  bk: '♚',
+const PIECE_SETS: PieceSet[] = ['maestro', 'cburnett', 'merida', 'alpha', 'staunty'];
+
+const BOARD_PALETTES: Record<
+  BoardTheme,
+  { light: string; dark: string; lastLight: string; lastDark: string }
+> = {
+  piran: {
+    light: '#fffcfc',
+    dark: '#00856f',
+    lastLight: '#d9f2ec',
+    lastDark: '#1ea58e',
+  },
+  classic: {
+    light: '#ebecd0',
+    dark: '#739552',
+    lastLight: '#f5f682',
+    lastDark: '#b9ca43',
+  },
+  walnut: {
+    light: '#f0d9b5',
+    dark: '#b58863',
+    lastLight: '#f6ea7b',
+    lastDark: '#dac34b',
+  },
+  slate: {
+    light: '#dee3e6',
+    dark: '#8ca2ad',
+    lastLight: '#c7e3f5',
+    lastDark: '#7aa7c2',
+  },
 };
 
 interface ChessBoardPanelProps {
@@ -41,12 +59,16 @@ interface ChessBoardPanelProps {
   isExploring: boolean;
   totalPlies: number;
   selectedPlyIndex: number;
+  pieceSet: PieceSet;
+  boardTheme: BoardTheme;
   t: TranslationBundle;
   onSelectPly: (ply: number) => void;
   onFlipBoard: () => void;
   onToggleBestMoveArrow: () => void;
   onExploreMove: (nextFen: string) => void;
   onResetExploration: () => void;
+  onChangePieceSet: (set: PieceSet) => void;
+  onChangeBoardTheme: (theme: BoardTheme) => void;
 }
 
 function squareToCoords(
@@ -73,12 +95,16 @@ export function ChessBoardPanel({
   isExploring,
   totalPlies,
   selectedPlyIndex,
+  pieceSet,
+  boardTheme,
   t,
   onSelectPly,
   onFlipBoard,
   onToggleBestMoveArrow,
   onExploreMove,
   onResetExploration,
+  onChangePieceSet,
+  onChangeBoardTheme,
 }: ChessBoardPanelProps) {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
 
@@ -111,7 +137,6 @@ export function ChessBoardPanel({
     const dy = to.y - from.y;
     const len = Math.hypot(dx, dy);
     if (len < 1) return null;
-    // Trim start and end slightly so the shaft starts cleanly and the arrowhead lands inside the target square
     const startOffset = 14;
     const endOffset = 22;
     const ux = dx / len;
@@ -124,6 +149,7 @@ export function ChessBoardPanel({
     };
   }, [showBestMoveArrow, bestMoveUci, orientation]);
 
+  const palette = BOARD_PALETTES[boardTheme];
   const whiteBarPct = evalToWhiteBarPercent(evaluation);
   const evalLabel = formatWhiteEval(evaluation);
 
@@ -155,14 +181,12 @@ export function ChessBoardPanel({
         {/* Vertical Evaluation Bar */}
         <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#1f242c]">
           <div
-            className="mt-auto w-full bg-[#f4f5f7] transition-all duration-300"
+            className="mt-auto w-full bg-[#fffcfc] transition-all duration-300"
             style={{ height: `${whiteBarPct}%` }}
           />
           <span
             className={`tabular-nums pointer-events-none absolute inset-x-0 text-center text-[10px] font-semibold ${
-              whiteBarPct >= 50
-                ? 'bottom-1 text-neutral-900'
-                : 'top-1 text-neutral-100'
+              whiteBarPct >= 50 ? 'bottom-1 text-neutral-900' : 'top-1 text-neutral-100'
             }`}
           >
             {evalLabel}
@@ -181,13 +205,15 @@ export function ChessBoardPanel({
                 const isSelected = sq === selectedSquare;
                 const isLegalTarget = legalTargets.has(sq);
 
-                let bg = isLight ? 'bg-[#ebecd0]' : 'bg-[#739552]';
+                let squareBg = isLight ? palette.light : palette.dark;
                 if (isLast) {
-                  bg = isLight ? 'bg-[#f5f682]' : 'bg-[#b9ca43]';
+                  squareBg = isLight ? palette.lastLight : palette.lastDark;
                 }
                 if (isSelected) {
-                  bg = 'bg-emerald-300';
+                  squareBg = '#6ee7b7';
                 }
+
+                const coordColor = isLight ? palette.dark : palette.light;
 
                 return (
                   <button
@@ -195,23 +221,22 @@ export function ChessBoardPanel({
                     type="button"
                     onClick={() => handleSquareClick(sq)}
                     aria-label={sq}
-                    className={`relative flex items-center justify-center ${bg} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500`}
+                    style={{ backgroundColor: squareBg }}
+                    className="relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
                   >
                     {/* Coordinates */}
                     {fIdx === 0 && (
                       <span
-                        className={`pointer-events-none absolute left-1 top-0.5 text-[10px] font-semibold ${
-                          isLight ? 'text-[#739552]' : 'text-[#ebecd0]'
-                        }`}
+                        style={{ color: coordColor }}
+                        className="pointer-events-none absolute left-1 top-0.5 text-[10px] font-semibold"
                       >
                         {rank}
                       </span>
                     )}
                     {rIdx === 7 && (
                       <span
-                        className={`pointer-events-none absolute bottom-0.5 right-1 text-[10px] font-semibold ${
-                          isLight ? 'text-[#739552]' : 'text-[#ebecd0]'
-                        }`}
+                        style={{ color: coordColor }}
+                        className="pointer-events-none absolute bottom-0.5 right-1 text-[10px] font-semibold"
                       >
                         {file}
                       </span>
@@ -223,22 +248,19 @@ export function ChessBoardPanel({
                         className={`pointer-events-none absolute rounded-full ${
                           piece
                             ? 'h-[82%] w-[82%] border-4 border-emerald-600/50'
-                            : 'h-3 w-3 bg-emerald-700/45'
+                            : 'h-3 w-3 bg-emerald-800/45'
                         }`}
                       />
                     )}
 
-                    {/* Piece */}
+                    {/* SVG Piece */}
                     {piece && (
-                      <span
-                        className={`pointer-events-none text-[clamp(1.5rem,4.5vw,2.75rem)] leading-none ${
-                          piece.color === 'w'
-                            ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
-                            : 'text-neutral-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.25)]'
-                        }`}
-                      >
-                        {PIECE_GLYPHS[`${piece.color}${piece.type}`]}
-                      </span>
+                      <img
+                        src={`/pieces/${pieceSet}/${piece.color}${piece.type.toUpperCase()}.svg`}
+                        alt={`${piece.color}${piece.type}`}
+                        draggable={false}
+                        className="pointer-events-none h-[84%] w-[84%] select-none object-contain"
+                      />
                     )}
                   </button>
                 );
@@ -261,7 +283,7 @@ export function ChessBoardPanel({
                   refY="1.4"
                   orient="auto"
                 >
-                  <polygon points="0 0, 2.8 1.4, 0 2.8" fill="rgba(16, 185, 129, 0.88)" />
+                  <polygon points="0 0, 2.8 1.4, 0 2.8" fill="rgba(16, 185, 129, 0.9)" />
                 </marker>
               </defs>
               <line
@@ -269,7 +291,7 @@ export function ChessBoardPanel({
                 y1={bestArrow.y1}
                 x2={bestArrow.x2}
                 y2={bestArrow.y2}
-                stroke="rgba(16, 185, 129, 0.82)"
+                stroke="rgba(16, 185, 129, 0.85)"
                 strokeWidth="10"
                 strokeLinecap="round"
                 markerEnd="url(#piran-best-arrow)"
@@ -338,7 +360,33 @@ export function ChessBoardPanel({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label={t.pieceSetLabel}
+            value={pieceSet}
+            onChange={(e) => onChangePieceSet(e.target.value as PieceSet)}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {PIECE_SETS.map((set) => (
+              <option key={set} value={set}>
+                {t.pieceSetLabel}: {set}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t.boardThemeLabel}
+            value={boardTheme}
+            onChange={(e) => onChangeBoardTheme(e.target.value as BoardTheme)}
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {(Object.keys(BOARD_PALETTES) as BoardTheme[]).map((themeKey) => (
+              <option key={themeKey} value={themeKey}>
+                {t.boardThemes[themeKey]}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             onClick={onToggleBestMoveArrow}
