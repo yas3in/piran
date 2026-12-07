@@ -2,7 +2,7 @@ import type { Locale } from '../stores/reviewStore';
 import type { ClassifiedPly } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
-export type CoachId = 'mustache' | 'bober' | 'matin-khan';
+export type CoachId = 'mustache' | 'bober' | 'matin-khan' | 'soozi';
 
 export interface CoachProfile {
   id: CoachId;
@@ -48,6 +48,18 @@ export const COACHES: CoachProfile[] = [
       fa: 'مربی محاسبه و آخربازی',
     },
   },
+  {
+    id: 'soozi',
+    avatar: '/coaches/soozi.jpg',
+    name: {
+      en: 'Soozi',
+      fa: 'استاد سوزی',
+    },
+    title: {
+      en: 'Opening & Theory Coach',
+      fa: 'مربی گشایش و تئوری',
+    },
+  },
 ];
 
 export function getCoachById(id: CoachId): CoachProfile {
@@ -73,6 +85,9 @@ export function generateCoachCommentary(
       if (coachId === 'matin-khan') {
         return `خوش آمدی! من متین خان هستم. بیایید محاسبه‌ها و لحظات حساس بازی را دقیق چک کنیم.${accNote}`;
       }
+      if (coachId === 'soozi') {
+        return `سلام! من استاد سوزی هستم. بیا ببینیم از گشایش تا میانه بازی چطور طرح‌ریزی کردی.${accNote}`;
+      }
       return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
@@ -84,6 +99,9 @@ export function generateCoachCommentary(
     }
     if (coachId === 'matin-khan') {
       return `Welcome! I'm Matin Khan. Let's calculate the critical moments of this game together.${accNote}`;
+    }
+    if (coachId === 'soozi') {
+      return `Hi! I'm Coach Soozi. Let's review your opening ideas and middlegame transitions.${accNote}`;
     }
     return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
