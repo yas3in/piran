@@ -55,43 +55,22 @@ export function App() {
       <header className="sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur">
         <div className="mx-auto flex h-13 max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-6">
-            {/* Brand SVG Mark */}
+            {/* Brand Logo */}
             <button
               type="button"
               onClick={() => setPage('dashboard')}
               className="flex items-center gap-2 text-start"
             >
-              <svg
-                viewBox="0 0 28 28"
-                className="h-7 w-7 text-[var(--accent)]"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect
-                  x="2"
-                  y="2"
-                  width="24"
-                  height="24"
-                  rx="6"
-                  stroke="currentColor"
-                  strokeWidth="2"
+              <span className="inline-flex items-center rounded-md bg-[#161b22] px-2 py-1 dark:bg-transparent dark:p-0">
+                <img
+                  src="/logo.png"
+                  alt={t.brandName}
+                  className="h-7 w-auto object-contain"
                 />
-                <path
-                  d="M9 20h10M10.5 17l1-7.5L14 7l2.5 2.5 1 7.5h-7z"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <div>
-                <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                  {t.brandName}
-                </span>
-                <span className="ms-2 hidden text-xs text-[var(--text-muted)] sm:inline">
-                  {t.brandSubtitle}
-                </span>
-              </div>
+              </span>
+              <span className="hidden text-xs text-[var(--text-muted)] sm:inline">
+                {t.brandSubtitle}
+              </span>
             </button>
 
             {/* Primary Nav */}
