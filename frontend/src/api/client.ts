@@ -1,5 +1,6 @@
 import type {
   AnalysisLevel,
+  BotMoveResponse,
   ChessComPlayerGames,
   CreateGameResponse,
   GameDetailResponse,
@@ -78,4 +79,10 @@ export const piranApi = {
     requestJson<ChessComPlayerGames>(
       `/api/v1/chesscom/players/${encodeURIComponent(username.trim())}/games?reviewed_only=${reviewedOnly}`,
     ),
+
+  playBotMove: (fen: string, targetElo: number): Promise<BotMoveResponse> =>
+    requestJson<BotMoveResponse>('/api/v1/bot/move', {
+      method: 'POST',
+      body: JSON.stringify({ fen, target_elo: targetElo }),
+    }),
 };

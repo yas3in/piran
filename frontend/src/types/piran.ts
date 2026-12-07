@@ -204,3 +204,13 @@ export interface ChessComPlayerGames {
   profile: ChessComPlayerProfile;
   games: ChessComGameItem[];
 }
+
+export interface BotMoveResponse {
+  move_uci: string;
+  move_san: string;
+  fen_after: string;
+  white_evaluation: WhiteEvaluation;
+  is_check: boolean;
+  is_checkmate: boolean;
+  is_game_over: boolean;
+}

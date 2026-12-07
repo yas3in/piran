@@ -70,6 +70,52 @@ impl Position {
         self.inner.fullmoves().get()
     }
 
+    /// Validates and applies a UCI move, returning the resulting `AppliedMove` details.
+    pub fn play_uci(&mut self, uci_str: &str) -> Result<AppliedMove, ChessError> {
+        let uci_move: shakmaty::uci::UciMove =
+            uci_str.parse().map_err(|err| ChessError::IllegalMove {
+                san: uci_str.to_string(),
+                reason: format!("{err}"),
+            })?;
+
+        let mv = uci_move
+            .to_move(&self.inner)
+            .map_err(|err| ChessError::IllegalMove {
+                san: uci_str.to_string(),
+                reason: format!("{err}"),
+            })?;
+
+        let fen_before = self.to_fen();
+        let player_color = self.side_to_move();
+        let fullmove_number = self.fullmove_number();
+        let canonical_san = San::from_move(&self.inner, &mv).to_string();
+        let uci = mv.to_uci(CastlingMode::Standard).to_string();
+
+        self.inner.play_unchecked(&mv);
+        let fen_after = self.to_fen();
+
+        Ok(AppliedMove {
+            san: canonical_san,
+            uci,
+            fen_before,
+            fen_after,
+            player_color,
+            fullmove_number,
+        })
+    }
+
+    pub fn is_check(&self) -> bool {
+        self.inner.is_check()
+    }
+
+    pub fn is_checkmate(&self) -> bool {
+        self.inner.is_checkmate()
+    }
+
+    pub fn is_game_over(&self) -> bool {
+        self.inner.is_game_over()
+    }
+
     /// Validates and applies a SAN move, returning the resulting `AppliedMove` details.
     pub fn play_san(&mut self, san_str: &str) -> Result<AppliedMove, ChessError> {
         let san_plus: SanPlus = san_str.parse().map_err(|err| ChessError::IllegalMove {

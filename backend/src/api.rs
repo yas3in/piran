@@ -15,11 +15,12 @@ use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
+use crate::chess::Position;
 use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeChessComClient};
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
 use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
-use crate::engine::{EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation};
+use crate::engine::{BotMoveRequest, EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation};
 use crate::jobs::{InMemoryJobQueue, JobError};
 use crate::ml_client::{ModelMetadata, MoveClassifierModel, RuleFallbackModel};
 use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
@@ -39,6 +40,7 @@ pub struct AppState {
     pub games: Arc<RwLock<HashMap<GameId, StoredGame>>>,
     pub reports: Arc<RwLock<HashMap<GameId, GameReport>>>,
     pub job_queue: InMemoryJobQueue,
+    pub engine: Arc<dyn EngineAnalyzer>,
     pub model: Arc<dyn MoveClassifierModel>,
     pub chesscom: Arc<dyn ChessComClient>,
     pub pgn_limits: PgnLimits,
@@ -56,7 +58,8 @@ impl AppState {
             db_pool,
             games: Arc::new(RwLock::new(HashMap::new())),
             reports: Arc::new(RwLock::new(HashMap::new())),
-            job_queue: InMemoryJobQueue::new(engine),
+            job_queue: InMemoryJobQueue::new(Arc::clone(&engine)),
+            engine,
             model,
             chesscom,
             pgn_limits,
@@ -230,6 +233,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/analysis/{job_id}", get(get_job_status))
         .route("/api/v1/models/current", get(get_current_model))
+        .route("/api/v1/bot/move", post(play_bot_move_handler))
         .route(
             "/api/v1/chesscom/players/{username}/games",
             get(fetch_chesscom_player_games),
@@ -478,6 +482,60 @@ async fn export_game_dataset(
     Ok(Json(rows))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct BotMoveHttpRequest {
+    pub fen: String,
+    pub target_elo: u16,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BotMoveHttpResponse {
+    pub move_uci: String,
+    pub move_san: String,
+    pub fen_after: String,
+    pub white_evaluation: WhiteEvaluation,
+    pub is_check: bool,
+    pub is_checkmate: bool,
+    pub is_game_over: bool,
+}
+
+async fn play_bot_move_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<BotMoveHttpRequest>,
+) -> Result<Json<BotMoveHttpResponse>, ApiError> {
+    let mut pos =
+        Position::from_fen(&payload.fen).map_err(|err| ApiError::BadRequest(err.to_string()))?;
+
+    if pos.is_game_over() {
+        return Err(ApiError::Conflict("game is already over".to_string()));
+    }
+
+    let side_to_move = pos.side_to_move();
+    let bot_res = state
+        .engine
+        .play_bot_move(BotMoveRequest {
+            fen: payload.fen,
+            side_to_move,
+            target_elo: payload.target_elo,
+        })
+        .await
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    let applied = pos
+        .play_uci(&bot_res.move_uci)
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    Ok(Json(BotMoveHttpResponse {
+        move_uci: applied.uci,
+        move_san: applied.san,
+        fen_after: applied.fen_after,
+        white_evaluation: bot_res.white_evaluation,
+        is_check: pos.is_check(),
+        is_checkmate: pos.is_checkmate(),
+        is_game_over: pos.is_game_over(),
+    }))
+}
+
 async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata> {
     Json(state.model.metadata().clone())
 }
@@ -720,5 +778,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(missing_res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn bot_move_endpoint_returns_legal_move_and_eval() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/bot/move")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","target_elo":1000}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["move_uci"], "e2e4");
+        assert_eq!(json["move_san"], "e4");
     }
 }

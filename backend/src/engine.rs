@@ -94,6 +94,20 @@ pub enum EngineError {
     NoBestMove,
 }
 
+#[derive(Debug, Clone)]
+pub struct BotMoveRequest {
+    pub fen: String,
+    pub side_to_move: PlayerColor,
+    pub target_elo: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BotMoveResult {
+    pub move_uci: String,
+    pub white_evaluation: WhiteEvaluation,
+    pub depth: u32,
+}
+
 /// Seam between Piran's analysis pipeline and any UCI/fake chess engine.
 /// Implementations must contain zero move-classification logic.
 #[async_trait]
@@ -102,6 +116,8 @@ pub trait EngineAnalyzer: Send + Sync {
         &self,
         request: EngineSearchRequest,
     ) -> Result<EngineSearchResult, EngineError>;
+
+    async fn play_bot_move(&self, request: BotMoveRequest) -> Result<BotMoveResult, EngineError>;
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +296,106 @@ impl EngineAnalyzer for StockfishUciAdapter {
         let budget = SearchBudget::for_level(request.level);
         self.run_uci_search(request, budget).await
     }
+
+    async fn play_bot_move(&self, request: BotMoveRequest) -> Result<BotMoveResult, EngineError> {
+        self.run_bot_search(request).await
+    }
+}
+
+impl StockfishUciAdapter {
+    async fn run_bot_search(&self, request: BotMoveRequest) -> Result<BotMoveResult, EngineError> {
+        let mut child: Child = Command::new(&self.binary_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|err| EngineError::SpawnFailed {
+                binary: self.binary_path.clone(),
+                reason: err.to_string(),
+            })?;
+
+        let mut writer = child
+            .stdin
+            .take()
+            .ok_or_else(|| EngineError::Protocol("missing child stdin".to_string()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| EngineError::Protocol("missing child stdout".to_string()))?;
+        let mut reader = BufReader::new(stdout).lines();
+
+        let elo = request.target_elo.clamp(500, 3000);
+        let setup_options = if elo < 1320 {
+            let skill = ((elo - 500) / 90).min(9);
+            format!(
+                "setoption name Threads value 1\nsetoption name Skill Level value {skill}\nisready\n"
+            )
+        } else {
+            format!(
+                "setoption name Threads value 1\nsetoption name UCI_LimitStrength value true\nsetoption name UCI_Elo value {elo}\nisready\n"
+            )
+        };
+        let movetime_ms = if elo < 1320 { 100 } else { 220 };
+
+        let search_fut = async {
+            writer.write_all(b"uci\n").await?;
+            writer.flush().await?;
+            while let Some(line) = reader.next_line().await? {
+                if line.trim() == "uciok" {
+                    break;
+                }
+            }
+
+            writer.write_all(setup_options.as_bytes()).await?;
+            writer.flush().await?;
+            while let Some(line) = reader.next_line().await? {
+                if line.trim() == "readyok" {
+                    break;
+                }
+            }
+
+            let go_cmd = format!(
+                "position fen {}\ngo movetime {}\n",
+                request.fen, movetime_ms
+            );
+            writer.write_all(go_cmd.as_bytes()).await?;
+            writer.flush().await?;
+
+            let mut latest_line: Option<CandidateLine> = None;
+            let mut best_move: Option<String> = None;
+            while let Some(line) = reader.next_line().await? {
+                if let Some(parsed) = parse_uci_info_line(&line, request.side_to_move) {
+                    latest_line = Some(parsed);
+                } else if let Some(bm) = parse_uci_bestmove(&line) {
+                    best_move = Some(bm);
+                    break;
+                }
+            }
+
+            let _ = writer.write_all(b"quit\n").await;
+            let _ = writer.flush().await;
+
+            let move_uci = best_move.ok_or(EngineError::NoBestMove)?;
+            Ok::<BotMoveResult, EngineError>(BotMoveResult {
+                move_uci,
+                white_evaluation: latest_line
+                    .as_ref()
+                    .map(|l| l.white_evaluation)
+                    .unwrap_or(WhiteEvaluation::Centipawns(WhiteCentipawns(0))),
+                depth: latest_line.map(|l| l.depth).unwrap_or(1),
+            })
+        };
+
+        let timed = tokio::time::timeout(Duration::from_millis(5_000), search_fut).await;
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+
+        match timed {
+            Ok(res) => res,
+            Err(_) => Err(EngineError::Timeout { timeout_ms: 5_000 }),
+        }
+    }
 }
 
 /// Parses a single UCI `info ...` line containing `score` and `pv`.
@@ -417,6 +533,18 @@ impl EngineAnalyzer for FakeEngineAdapter {
             engine_version: self.engine_version.clone(),
             lines,
             elapsed_ms: 1,
+        })
+    }
+
+    async fn play_bot_move(&self, request: BotMoveRequest) -> Result<BotMoveResult, EngineError> {
+        let default_move = match request.side_to_move {
+            PlayerColor::White => "e2e4",
+            PlayerColor::Black => "e7e5",
+        };
+        Ok(BotMoveResult {
+            move_uci: default_move.to_string(),
+            white_evaluation: self.fallback_evaluation,
+            depth: 6,
         })
     }
 }

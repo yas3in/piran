@@ -5,6 +5,7 @@ export interface TranslationBundle {
   brandName: string;
   brandSubtitle: string;
   navDashboard: string;
+  navPlay: string;
   navReview: string;
   themeDark: string;
   themeLight: string;
@@ -64,6 +65,14 @@ export interface TranslationBundle {
   pieceSetLabel: string;
   boardThemeLabel: string;
   coachLabel: string;
+  playTitle: string;
+  playSubtitle: string;
+  playAsWhite: string;
+  playAsBlack: string;
+  newGame: string;
+  coachThinking: string;
+  analyzeInReview: string;
+  gameOverLabel: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -75,6 +84,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     brandName: 'Piran',
     brandSubtitle: 'Chess Analysis',
     navDashboard: 'Dashboard',
+    navPlay: 'Play vs Coach',
     navReview: 'Game Review',
     themeDark: 'Dark',
     themeLight: 'Light',
@@ -136,6 +146,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     pieceSetLabel: 'Pieces',
     boardThemeLabel: 'Board',
     coachLabel: 'Coach',
+    playTitle: 'Play vs Coaches & Bots',
+    playSubtitle:
+      'Pick a Coach by Elo rating, play a live game, and get real-time explanations after every move.',
+    playAsWhite: 'Play as White',
+    playAsBlack: 'Play as Black',
+    newGame: 'New Game',
+    coachThinking: 'Coach is thinking...',
+    analyzeInReview: 'Analyze in Game Review',
+    gameOverLabel: 'Game Over',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -171,6 +190,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     brandName: 'پیران',
     brandSubtitle: 'تحلیل شطرنج',
     navDashboard: 'داشبورد',
+    navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
     themeDark: 'تیره',
     themeLight: 'روشن',
@@ -232,6 +252,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     pieceSetLabel: 'مهره‌ها',
     boardThemeLabel: 'تم صفحه',
     coachLabel: 'استاد',
+    playTitle: 'بازی زنده با استادها و ربات‌ها',
+    playSubtitle:
+      'یکی از استادها را بر اساس ریتینگ (Elo) انتخاب کنید، بازی کنید و بعد از هر حرکت توضیح همان استاد را ببینید.',
+    playAsWhite: 'بازی با سفید',
+    playAsBlack: 'بازی با سیاه',
+    newGame: 'بازی جدید',
+    coachThinking: 'استاد در حال فکر کردن...',
+    analyzeInReview: 'تحلیل کامل در Game Review',
+    gameOverLabel: 'پایان بازی',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

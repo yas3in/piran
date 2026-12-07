@@ -132,7 +132,7 @@ def fetch_chesscom_pgns(
     headers = {"User-Agent": "PiranChessMLCollector/0.1 (contact: piran-app)"}
     results: list[tuple[str, str]] = []
 
-    with httpx.Client(headers=headers, timeout=20.0) as client:
+    with httpx.Client(headers=headers, timeout=20.0, trust_env=False) as client:
         arch_res = client.get(f"https://api.chess.com/pub/player/{clean}/games/archives")
         arch_res.raise_for_status()
         archives: list[str] = arch_res.json().get("archives", [])

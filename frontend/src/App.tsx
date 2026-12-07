@@ -3,6 +3,7 @@ import { Check, ChevronDown, Languages, Moon, Sun } from 'lucide-react';
 import { translations } from './i18n/translations';
 import { DashboardPage } from './pages/DashboardPage';
 import { GameReviewPage } from './pages/GameReviewPage';
+import { PlayPage } from './pages/PlayPage';
 import { type Locale, useReviewStore } from './stores/reviewStore';
 
 const LOCALE_OPTIONS: { value: Locale; label: string }[] = [
@@ -108,6 +109,17 @@ export function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setPage('play')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  page === 'play'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {t.navPlay}
+              </button>
+              <button
+                type="button"
                 disabled={!activeGameId}
                 onClick={() => setPage('review')}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
@@ -188,7 +200,13 @@ export function App() {
       </header>
 
       <main>
-        {page === 'dashboard' ? <DashboardPage t={t} /> : <GameReviewPage t={t} />}
+        {page === 'dashboard' ? (
+          <DashboardPage t={t} />
+        ) : page === 'play' ? (
+          <PlayPage t={t} />
+        ) : (
+          <GameReviewPage t={t} />
+        )}
       </main>
     </div>
   );

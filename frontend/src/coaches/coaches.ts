@@ -1,5 +1,5 @@
 import type { Locale } from '../stores/reviewStore';
-import type { ClassifiedPly } from '../types/piran';
+import type { ClassifiedPly, WhiteEvaluation } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
 export type CoachId =
@@ -12,6 +12,7 @@ export type CoachId =
 
 export interface CoachProfile {
   id: CoachId;
+  elo: number;
   avatar: string;
   name: Record<Locale, string>;
   title: Record<Locale, string>;
@@ -19,7 +20,21 @@ export interface CoachProfile {
 
 export const COACHES: CoachProfile[] = [
   {
+    id: 'soozi-jr',
+    elo: 800,
+    avatar: '/coaches/soozi-jr.jpg',
+    name: {
+      en: 'Soozi JR',
+      fa: 'استاد سوزی جونیور',
+    },
+    title: {
+      en: 'Aggressive & Blitz Coach',
+      fa: 'مربی تهاجمی و بلیتس',
+    },
+  },
+  {
     id: 'mustache',
+    elo: 1000,
     avatar: '/coaches/mustache.jpg',
     name: {
       en: 'Mustache',
@@ -31,7 +46,34 @@ export const COACHES: CoachProfile[] = [
     },
   },
   {
+    id: 'soozi',
+    elo: 1200,
+    avatar: '/coaches/soozi.jpg',
+    name: {
+      en: 'Soozi',
+      fa: 'استاد سوزی',
+    },
+    title: {
+      en: 'Opening & Theory Coach',
+      fa: 'مربی گشایش و تئوری',
+    },
+  },
+  {
+    id: 'mab-cr',
+    elo: 1450,
+    avatar: '/coaches/mab-cr.jpg',
+    name: {
+      en: 'Mab CR',
+      fa: 'استاد ماب سی ار',
+    },
+    title: {
+      en: 'Defense & Counterattack Coach',
+      fa: 'مربی دفاع و ضدحمله',
+    },
+  },
+  {
     id: 'bober',
+    elo: 1650,
     avatar: '/coaches/bober.jpg',
     name: {
       en: 'Bober',
@@ -44,6 +86,7 @@ export const COACHES: CoachProfile[] = [
   },
   {
     id: 'matin-khan',
+    elo: 1900,
     avatar: '/coaches/matin-khan.jpg',
     name: {
       en: 'Matin Khan',
@@ -52,42 +95,6 @@ export const COACHES: CoachProfile[] = [
     title: {
       en: 'Calculation & Endgame Coach',
       fa: 'مربی محاسبه و آخربازی',
-    },
-  },
-  {
-    id: 'soozi',
-    avatar: '/coaches/soozi.jpg',
-    name: {
-      en: 'Soozi',
-      fa: 'استاد سوزی',
-    },
-    title: {
-      en: 'Opening & Theory Coach',
-      fa: 'مربی گشایش و تئوری',
-    },
-  },
-  {
-    id: 'soozi-jr',
-    avatar: '/coaches/soozi-jr.jpg',
-    name: {
-      en: 'Soozi JR',
-      fa: 'استاد سوزی جونیور',
-    },
-    title: {
-      en: 'Aggressive & Blitz Coach',
-      fa: 'مربی تهاجمی و بلیتس',
-    },
-  },
-  {
-    id: 'mab-cr',
-    avatar: '/coaches/mab-cr.jpg',
-    name: {
-      en: 'Mab CR',
-      fa: 'استاد ماب سی ار',
-    },
-    title: {
-      en: 'Defense & Counterattack Coach',
-      fa: 'مربی دفاع و ضدحمله',
     },
   },
 ];
@@ -198,4 +205,39 @@ export function generateCoachCommentary(
     case 'miss':
       return `Missed chance! ${move} let a big tactical blow slip — ${best} was decisive here.`;
   }
+}
+
+export function generateLiveMoveCommentary(
+  coachId: CoachId,
+  moveSan: string | null,
+  evalObj: WhiteEvaluation,
+  isCheck: boolean,
+  isCheckmate: boolean,
+  locale: Locale,
+): string {
+  const coach = getCoachById(coachId);
+  if (!moveSan) {
+    return locale === 'fa'
+      ? `آماده بازی هستی؟ من ${coach.name.fa} (ریتینگ ${coach.elo}) هستم. حرکت اول با توست!`
+      : `Ready to play? I'm ${coach.name.en} (${coach.elo} Elo). Make your move whenever you're ready!`;
+  }
+
+  const evalStr = formatWhiteEval(evalObj);
+  if (locale === 'fa') {
+    if (isCheckmate) {
+      return `کیش و مات با ${moveSan}! بازی تمام شد.`;
+    }
+    if (isCheck) {
+      return `من ${moveSan} بازی کردم و شاهت در کیش است! حواست به دفاع باشد (ارزیابی: ${evalStr}).`;
+    }
+    return `من با ${moveSan} جواب دادم تا مرکز و مهره‌هایم فعال بمانند. ارزیابی الان روی ${evalStr} است — نوبت توست!`;
+  }
+
+  if (isCheckmate) {
+    return `Checkmate with ${moveSan}! Great game.`;
+  }
+  if (isCheck) {
+    return `I played ${moveSan} with check! Watch your king safety (eval: ${evalStr}).`;
+  }
+  return `I answered with ${moveSan} to keep my pieces active. Evaluation is ${evalStr} — your move!`;
 }
