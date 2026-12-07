@@ -269,7 +269,7 @@ export function ChessBoardPanel({
           {bestArrow && (
             <svg
               viewBox="0 0 800 800"
-              className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]"
+              className="pointer-events-none absolute inset-0 z-20 h-full w-full"
             >
               <defs>
                 <marker
@@ -280,19 +280,21 @@ export function ChessBoardPanel({
                   refY="1.4"
                   orient="auto"
                 >
-                  <polygon points="0 0, 2.8 1.4, 0 2.8" fill="rgba(16, 185, 129, 0.9)" />
+                  <polygon points="0 0, 2.8 1.4, 0 2.8" fill="#10b981" />
                 </marker>
               </defs>
-              <line
-                x1={bestArrow.x1}
-                y1={bestArrow.y1}
-                x2={bestArrow.x2}
-                y2={bestArrow.y2}
-                stroke="rgba(16, 185, 129, 0.85)"
-                strokeWidth="10"
-                strokeLinecap="round"
-                markerEnd="url(#piran-best-arrow)"
-              />
+              <g opacity="0.88">
+                <line
+                  x1={bestArrow.x1}
+                  y1={bestArrow.y1}
+                  x2={bestArrow.x2}
+                  y2={bestArrow.y2}
+                  stroke="#10b981"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  markerEnd="url(#piran-best-arrow)"
+                />
+              </g>
             </svg>
           )}
         </div>
