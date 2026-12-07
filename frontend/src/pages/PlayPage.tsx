@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, RotateCcw, Sparkles } from 'lucide-react';
@@ -18,6 +18,16 @@ interface PlayPageProps {
   t: TranslationBundle;
 }
 
+interface LiveMoveEntry {
+  san: string;
+  uci: string;
+  fenAfter: string;
+  evaluation: WhiteEvaluation;
+}
+
+const INITIAL_FEN = new Chess().fen();
+const INITIAL_EVAL: WhiteEvaluation = { type: 'centipawns', value: 0 };
+
 export function PlayPage({ t }: PlayPageProps) {
   const queryClient = useQueryClient();
   const {
@@ -34,14 +44,9 @@ export function PlayPage({ t }: PlayPageProps) {
 
   const [playerColor, setPlayerColor] = useState<PlayerColor>('white');
   const [orientation, setOrientation] = useState<PlayerColor>('white');
-  const [fen, setFen] = useState<string>(new Chess().fen());
-  const [movesSan, setMovesSan] = useState<string[]>([]);
-  const [lastMoveUci, setLastMoveUci] = useState<string | null>(null);
+  const [moves, setMoves] = useState<LiveMoveEntry[]>([]);
+  const [viewPlyIndex, setViewPlyIndex] = useState<number>(0);
   const [lastBotMoveSan, setLastBotMoveSan] = useState<string | null>(null);
-  const [evaluation, setEvaluation] = useState<WhiteEvaluation>({
-    type: 'centipawns',
-    value: 0,
-  });
   const [isCheck, setIsCheck] = useState(false);
   const [isCheckmate, setIsCheckmate] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
@@ -49,15 +54,30 @@ export function PlayPage({ t }: PlayPageProps) {
 
   const coach = getCoachById(selectedCoachId);
 
+  const latestFen = moves.length > 0 ? moves[moves.length - 1]!.fenAfter : INITIAL_FEN;
+  const viewedEntry = viewPlyIndex > 0 ? moves[viewPlyIndex - 1] ?? null : null;
+  const displayedFen = viewedEntry ? viewedEntry.fenAfter : INITIAL_FEN;
+  const displayedLastMoveUci = viewedEntry ? viewedEntry.uci : null;
+  const displayedEval = viewedEntry ? viewedEntry.evaluation : INITIAL_EVAL;
+
   const botMutation = useMutation({
     mutationFn: ({ targetFen, elo }: { targetFen: string; elo: number }) =>
       piranApi.playBotMove(targetFen, elo),
     onSuccess: (res) => {
-      setFen(res.fen_after);
-      setMovesSan((prev) => [...prev, res.move_san]);
-      setLastMoveUci(res.move_uci);
+      setMoves((prev) => {
+        const next = [
+          ...prev,
+          {
+            san: res.move_san,
+            uci: res.move_uci,
+            fenAfter: res.fen_after,
+            evaluation: res.white_evaluation,
+          },
+        ];
+        setViewPlyIndex(next.length);
+        return next;
+      });
       setLastBotMoveSan(res.move_san);
-      setEvaluation(res.white_evaluation);
       setIsCheck(res.is_check);
       setIsCheckmate(res.is_checkmate);
       setIsGameOver(res.is_game_over);
@@ -71,8 +91,8 @@ export function PlayPage({ t }: PlayPageProps) {
   const reviewMutation = useMutation({
     mutationFn: async () => {
       const game = new Chess();
-      for (const san of movesSan) {
-        game.move(san);
+      for (const m of moves) {
+        game.move(m.san);
       }
       game.header(
         'White',
@@ -92,14 +112,11 @@ export function PlayPage({ t }: PlayPageProps) {
 
   const startNewGame = useCallback(
     (color: PlayerColor, coachId: CoachId = selectedCoachId) => {
-      const startFen = new Chess().fen();
       setPlayerColor(color);
       setOrientation(color);
-      setFen(startFen);
-      setMovesSan([]);
-      setLastMoveUci(null);
+      setMoves([]);
+      setViewPlyIndex(0);
       setLastBotMoveSan(null);
-      setEvaluation({ type: 'centipawns', value: 0 });
       setIsCheck(false);
       setIsCheckmate(false);
       setIsGameOver(false);
@@ -107,33 +124,45 @@ export function PlayPage({ t }: PlayPageProps) {
 
       if (color === 'black') {
         const nextCoach = getCoachById(coachId);
-        botMutation.mutate({ targetFen: startFen, elo: nextCoach.elo });
+        botMutation.mutate({ targetFen: INITIAL_FEN, elo: nextCoach.elo });
       }
     },
     [selectedCoachId, botMutation],
   );
 
-  // When user plays a move on the board
+  // When user plays a move on the board (only allowed when viewing the latest position)
   const handlePlayerMove = (nextFen: string) => {
-    if (isGameOver || botMutation.isPending) return;
+    if (isGameOver || botMutation.isPending || viewPlyIndex !== moves.length) return;
 
-    const prevChess = new Chess(fen);
+    const prevChess = new Chess(latestFen);
     const turnNow: PlayerColor = prevChess.turn() === 'w' ? 'white' : 'black';
     if (turnNow !== playerColor) return;
 
-    // Identify played SAN by checking legal moves leading to nextFen
     const legal = prevChess.moves({ verbose: true });
     const played = legal.find((m) => {
-      const probe = new Chess(fen);
+      const probe = new Chess(latestFen);
       probe.move(m);
       return probe.fen() === nextFen;
     });
     if (!played) return;
 
     const afterChess = new Chess(nextFen);
-    setFen(nextFen);
-    setMovesSan((prev) => [...prev, played.san]);
-    setLastMoveUci(`${played.from}${played.to}${played.promotion ?? ''}`);
+    const currentEval = moves.length > 0 ? moves[moves.length - 1]!.evaluation : INITIAL_EVAL;
+
+    setMoves((prev) => {
+      const next = [
+        ...prev,
+        {
+          san: played.san,
+          uci: `${played.from}${played.to}${played.promotion ?? ''}`,
+          fenAfter: nextFen,
+          evaluation: currentEval,
+        },
+      ];
+      setViewPlyIndex(next.length);
+      return next;
+    });
+
     setIsCheck(afterChess.isCheck());
     setIsCheckmate(afterChess.isCheckmate());
     const over = afterChess.isGameOver();
@@ -145,21 +174,17 @@ export function PlayPage({ t }: PlayPageProps) {
     }
   };
 
-  useEffect(() => {
-    // Keep board orientation aligned if user changes color via buttons
-  }, [playerColor]);
-
   const liveCommentary = useMemo(
     () =>
       generateLiveMoveCommentary(
         selectedCoachId,
         lastBotMoveSan,
-        evaluation,
+        displayedEval,
         isCheck,
         isCheckmate,
         locale,
       ),
-    [selectedCoachId, lastBotMoveSan, evaluation, isCheck, isCheckmate, locale],
+    [selectedCoachId, lastBotMoveSan, displayedEval, isCheck, isCheckmate, locale],
   );
 
   return (
@@ -247,25 +272,27 @@ export function PlayPage({ t }: PlayPageProps) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <ChessBoardPanel
-            fen={fen}
+            fen={displayedFen}
             orientation={orientation}
-            lastMoveUci={lastMoveUci}
+            lastMoveUci={displayedLastMoveUci}
             bestMoveUci={null}
             showBestMoveArrow={false}
-            evaluation={evaluation}
+            evaluation={displayedEval}
             isExploring={false}
-            totalPlies={movesSan.length}
-            selectedPlyIndex={movesSan.length}
+            totalPlies={moves.length}
+            selectedPlyIndex={viewPlyIndex}
             pieceSet={pieceSet}
             boardTheme={boardTheme}
             t={t}
-            onSelectPly={() => {}}
+            onSelectPly={(idx) =>
+              setViewPlyIndex(Math.max(0, Math.min(moves.length, idx)))
+            }
             onFlipBoard={() =>
               setOrientation((prev) => (prev === 'white' ? 'black' : 'white'))
             }
             onToggleBestMoveArrow={() => {}}
             onExploreMove={handlePlayerMove}
-            onResetExploration={() => {}}
+            onResetExploration={() => setViewPlyIndex(moves.length)}
             onChangePieceSet={setPieceSet}
             onChangeBoardTheme={setBoardTheme}
           />
@@ -314,35 +341,48 @@ export function PlayPage({ t }: PlayPageProps) {
           {/* Live Move List + Analyze Button */}
           <div className="flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
-              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {t.moveListTitle}
               </h3>
               {isGameOver && (
-                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">
                   {t.gameOverLabel}
                 </span>
               )}
             </div>
 
-            <div className="mt-2 flex max-h-56 flex-wrap gap-1.5 overflow-y-auto font-mono text-xs" dir="ltr">
-              {movesSan.length === 0 ? (
+            <div
+              className="mt-3 flex max-h-60 flex-wrap gap-1.5 overflow-y-auto font-mono text-sm"
+              dir="ltr"
+            >
+              {moves.length === 0 ? (
                 <span className="text-[var(--text-muted)]">—</span>
               ) : (
-                movesSan.map((san, idx) => (
-                  <span
-                    key={`${san}-${idx}`}
-                    className="rounded bg-[var(--bg-subtle)] px-2 py-0.5 text-[var(--text-primary)]"
-                  >
-                    {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
-                    {san}
-                  </span>
-                ))
+                moves.map((m, idx) => {
+                  const plyNum = idx + 1;
+                  const isActive = plyNum === viewPlyIndex;
+                  return (
+                    <button
+                      key={`${m.san}-${idx}`}
+                      type="button"
+                      onClick={() => setViewPlyIndex(plyNum)}
+                      className={`rounded px-2.5 py-1 font-bold transition-colors ${
+                        isActive
+                          ? 'bg-[var(--accent)] text-white'
+                          : 'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)]'
+                      }`}
+                    >
+                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
+                      {m.san}
+                    </button>
+                  );
+                })
               )}
             </div>
 
             <button
               type="button"
-              disabled={movesSan.length === 0 || reviewMutation.isPending}
+              disabled={moves.length === 0 || reviewMutation.isPending}
               onClick={() => reviewMutation.mutate()}
               className="mt-4 inline-flex items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
             >
