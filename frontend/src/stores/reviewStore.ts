@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CoachId } from '../coaches/coaches';
 import type { AnalysisLevel, PlayerColor } from '../types/piran';
 
 export type Locale = 'en' | 'fa';
@@ -20,6 +21,7 @@ interface ReviewState {
   explorationFen: string | null;
   pieceSet: PieceSet;
   boardTheme: BoardTheme;
+  selectedCoachId: CoachId;
 
   setLocale: (locale: Locale) => void;
   toggleTheme: () => void;
@@ -33,6 +35,7 @@ interface ReviewState {
   setExplorationFen: (fen: string | null) => void;
   setPieceSet: (pieceSet: PieceSet) => void;
   setBoardTheme: (boardTheme: BoardTheme) => void;
+  setSelectedCoachId: (coachId: CoachId) => void;
 }
 
 export const useReviewStore = create<ReviewState>((set) => ({
@@ -48,6 +51,7 @@ export const useReviewStore = create<ReviewState>((set) => ({
   explorationFen: null,
   pieceSet: 'maestro',
   boardTheme: 'piran',
+  selectedCoachId: 'mustache',
 
   setLocale: (locale) => set({ locale }),
   toggleTheme: () =>
@@ -74,4 +78,5 @@ export const useReviewStore = create<ReviewState>((set) => ({
   setExplorationFen: (explorationFen) => set({ explorationFen }),
   setPieceSet: (pieceSet) => set({ pieceSet }),
   setBoardTheme: (boardTheme) => set({ boardTheme }),
+  setSelectedCoachId: (selectedCoachId) => set({ selectedCoachId }),
 }));

@@ -1,0 +1,105 @@
+import type { Locale } from '../stores/reviewStore';
+import type { ClassifiedPly } from '../types/piran';
+import { formatWhiteEval } from '../utils/chessHelpers';
+
+export type CoachId = 'mustache';
+
+export interface CoachProfile {
+  id: CoachId;
+  avatar: string;
+  name: Record<Locale, string>;
+  title: Record<Locale, string>;
+}
+
+export const COACHES: CoachProfile[] = [
+  {
+    id: 'mustache',
+    avatar: '/coaches/mustache.jpg',
+    name: {
+      en: 'Mustache',
+      fa: 'استاد سیبیل',
+    },
+    title: {
+      en: 'Tactical & Practical Coach',
+      fa: 'مربی تاکتیکی و عمل‌گرا',
+    },
+  },
+];
+
+export function getCoachById(id: CoachId): CoachProfile {
+  return COACHES.find((c) => c.id === id) ?? COACHES[0]!;
+}
+
+export function generateCoachCommentary(
+  _coachId: CoachId,
+  ply: ClassifiedPly | null,
+  locale: Locale,
+  whiteAccuracy?: number,
+  blackAccuracy?: number,
+): string {
+  if (!ply) {
+    if (locale === 'fa') {
+      const accNote =
+        whiteAccuracy !== undefined && blackAccuracy !== undefined
+          ? ` دقت سفید ${whiteAccuracy.toFixed(1)}٪ و سیاه ${blackAccuracy.toFixed(1)}٪ بود.`
+          : '';
+      return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
+    }
+    const accNote =
+      whiteAccuracy !== undefined && blackAccuracy !== undefined
+        ? ` White played at ${whiteAccuracy.toFixed(1)}% accuracy and Black at ${blackAccuracy.toFixed(1)}%.`
+        : '';
+    return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
+  }
+
+  const { analysis, classification } = ply;
+  const move = analysis.actual_move_san;
+  const best = analysis.best_move_uci;
+  const cpl = analysis.centipawn_loss;
+  const evalStr = formatWhiteEval(analysis.evaluation_after);
+  const cls = classification.classification;
+
+  if (locale === 'fa') {
+    switch (cls) {
+      case 'brilliant':
+        return `عجب حرکتی! ${move} یک شاهکار واقعی با قربانی حساب‌شده بود و ارزیابی روی ${evalStr} ایستاد.`;
+      case 'great':
+        return `${move} تنها حرکت درست در این پوزیشن حساس بود! بقیه گزینه‌ها برتری را از دست می‌دادند (${evalStr}).`;
+      case 'best':
+        return `${move} دقیقاً بهترین انتخاب موتور است. کنترل پوزیشن حفظ شد (ارزیابی: ${evalStr}).`;
+      case 'excellent':
+        return `${move} حرکت بسیار محکم و دقیقی است (فقط ${cpl} سانتی‌پاون افت). گزینه اول موتور ${best} بود.`;
+      case 'good':
+        return `${move} حرکت قابل قبولی است، هرچند با ${best} می‌شد فشار بیشتری آورد (ارزیابی: ${evalStr}).`;
+      case 'inaccuracy':
+        return `${move} کمی نادقیق بود (${cpl} سانتی‌پاون افت). بهتر بود ${best} را بازی کنی تا برتری حفظ شود.`;
+      case 'mistake':
+        return `${move} یک اشتباه مهم است که ${cpl} سانتی‌پاون از امتیازت کم کرد! حرکت درست ${best} بود.`;
+      case 'blunder':
+        return `وای! ${move} یک اشتباه فاحش بود (${cpl} سانتی‌پاون افت، ارزیابی: ${evalStr}). با ${best} بازی کاملاً در کنترل بود.`;
+      case 'miss':
+        return `حیف شد! با ${move} یک فرصت تاکتیکی بزرگ را از دست دادی؛ ${best} ضربه تعیین‌کننده‌ای می‌زد.`;
+    }
+  }
+
+  switch (cls) {
+    case 'brilliant':
+      return `What a find! ${move} is a brilliant sacrifice that keeps the evaluation at ${evalStr}.`;
+    case 'great':
+      return `${move} was the only winning move in a sharp position! Any alternative would slip (${evalStr}).`;
+    case 'best':
+      return `${move} is the engine's top choice, keeping full control of the board (${evalStr}).`;
+    case 'excellent':
+      return `${move} is very strong (only ${cpl} cp loss). The top engine line was ${best}.`;
+    case 'good':
+      return `${move} is a solid practical move, though ${best} kept slightly more pressure (${evalStr}).`;
+    case 'inaccuracy':
+      return `${move} is a slight inaccuracy (${cpl} cp loss). Playing ${best} was cleaner here.`;
+    case 'mistake':
+      return `${move} is a costly mistake, dropping ${cpl} cp. ${best} was much stronger.`;
+    case 'blunder':
+      return `Ouch! ${move} is a blunder (${cpl} cp loss, eval ${evalStr}). ${best} kept things safe.`;
+    case 'miss':
+      return `Missed chance! ${move} let a big tactical blow slip — ${best} was decisive here.`;
+  }
+}

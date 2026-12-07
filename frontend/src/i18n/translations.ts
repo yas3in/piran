@@ -63,6 +63,7 @@ export interface TranslationBundle {
   chessComPublicApiNote: string;
   pieceSetLabel: string;
   boardThemeLabel: string;
+  coachLabel: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -134,6 +135,7 @@ export const translations: Record<Locale, TranslationBundle> = {
       'Chess.com Public API provides game-level Accuracies for reviewed games; per-move ML training labels require authorized Game Review exports.',
     pieceSetLabel: 'Pieces',
     boardThemeLabel: 'Board',
+    coachLabel: 'Coach',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -229,6 +231,7 @@ export const translations: Record<Locale, TranslationBundle> = {
       'API عمومی Chess.com دقت (Accuracy) بازی‌های ریویوشده را برمی‌گرداند؛ برچسب حرکت‌به‌حرکت برای آموزش مدل ML نیازمند خروجی مجاز Game Review است.',
     pieceSetLabel: 'مهره‌ها',
     boardThemeLabel: 'تم صفحه',
+    coachLabel: 'استاد',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',
