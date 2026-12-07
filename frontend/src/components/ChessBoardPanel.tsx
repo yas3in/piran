@@ -107,7 +107,21 @@ export function ChessBoardPanel({
     const from = squareToCoords(bestMoveUci.slice(0, 2), orientation);
     const to = squareToCoords(bestMoveUci.slice(2, 4), orientation);
     if (!from || !to) return null;
-    return { from, to };
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return null;
+    // Trim start and end slightly so the shaft starts cleanly and the arrowhead lands inside the target square
+    const startOffset = 14;
+    const endOffset = 22;
+    const ux = dx / len;
+    const uy = dy / len;
+    return {
+      x1: from.x + ux * startOffset,
+      y1: from.y + uy * startOffset,
+      x2: to.x - ux * endOffset,
+      y2: to.y - uy * endOffset,
+    };
   }, [showBestMoveArrow, bestMoveUci, orientation]);
 
   const whiteBarPct = evalToWhiteBarPercent(evaluation);
@@ -236,27 +250,27 @@ export function ChessBoardPanel({
           {bestArrow && (
             <svg
               viewBox="0 0 800 800"
-              className="pointer-events-none absolute inset-0 h-full w-full"
+              className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)]"
             >
               <defs>
                 <marker
                   id="piran-best-arrow"
-                  markerWidth="4"
-                  markerHeight="4"
-                  refX="2.5"
-                  refY="2"
+                  markerWidth="2.8"
+                  markerHeight="2.8"
+                  refX="1.4"
+                  refY="1.4"
                   orient="auto"
                 >
-                  <polygon points="0 0, 4 2, 0 4" fill="rgba(16, 185, 129, 0.88)" />
+                  <polygon points="0 0, 2.8 1.4, 0 2.8" fill="rgba(16, 185, 129, 0.88)" />
                 </marker>
               </defs>
               <line
-                x1={bestArrow.from.x}
-                y1={bestArrow.from.y}
-                x2={bestArrow.to.x}
-                y2={bestArrow.to.y}
+                x1={bestArrow.x1}
+                y1={bestArrow.y1}
+                x2={bestArrow.x2}
+                y2={bestArrow.y2}
                 stroke="rgba(16, 185, 129, 0.82)"
-                strokeWidth="18"
+                strokeWidth="10"
                 strokeLinecap="round"
                 markerEnd="url(#piran-best-arrow)"
               />
