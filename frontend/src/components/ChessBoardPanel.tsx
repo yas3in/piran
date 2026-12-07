@@ -19,33 +19,22 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
 const PIECE_SETS: PieceSet[] = ['maestro', 'cburnett', 'merida', 'alpha', 'staunty'];
 
-const BOARD_PALETTES: Record<
-  BoardTheme,
-  { light: string; dark: string; lastLight: string; lastDark: string }
-> = {
+const BOARD_PALETTES: Record<BoardTheme, { light: string; dark: string }> = {
   piran: {
     light: '#ffffff',
     dark: '#386e6c',
-    lastLight: '#d8eceb',
-    lastDark: '#4f8c89',
   },
   classic: {
     light: '#ebecd0',
     dark: '#739552',
-    lastLight: '#f5f682',
-    lastDark: '#b9ca43',
   },
   walnut: {
     light: '#f0d9b5',
     dark: '#b58863',
-    lastLight: '#f6ea7b',
-    lastDark: '#dac34b',
   },
   slate: {
     light: '#dee3e6',
     dark: '#8ca2ad',
-    lastLight: '#c7e3f5',
-    lastDark: '#7aa7c2',
   },
 };
 
@@ -213,9 +202,6 @@ export function ChessBoardPanel({
                 const isLegalTarget = legalTargets.has(sq);
 
                 let squareBg = isLight ? palette.light : palette.dark;
-                if (isLast) {
-                  squareBg = isLight ? palette.lastLight : palette.lastDark;
-                }
                 if (isSelected) {
                   squareBg = '#6ee7b7';
                 }
@@ -231,6 +217,10 @@ export function ChessBoardPanel({
                     style={{ backgroundColor: squareBg }}
                     className="relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
                   >
+                    {/* Last move gold highlight */}
+                    {isLast && !isSelected && (
+                      <span className="pointer-events-none absolute inset-0 bg-[#ffd24d]/45" />
+                    )}
                     {/* Coordinates */}
                     {fIdx === 0 && (
                       <span
@@ -266,7 +256,7 @@ export function ChessBoardPanel({
                         src={`/pieces/${pieceSet}/${piece.color}${piece.type.toUpperCase()}.svg`}
                         alt={`${piece.color}${piece.type}`}
                         draggable={false}
-                        className="pointer-events-none h-[84%] w-[84%] select-none object-contain"
+                        className="pointer-events-none relative z-10 h-[84%] w-[84%] select-none object-contain"
                       />
                     )}
                   </button>
