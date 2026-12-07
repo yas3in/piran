@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from piran_ml.collect import classify_distilled_move, expected_points_white
 from piran_ml.dataset import split_by_game
 from piran_ml.schema import DatasetSample, FeatureVector, MOVE_CLASSES
 from piran_ml.server import create_app
@@ -89,3 +90,11 @@ def test_train_and_serve_predict_contract(tmp_path: Path) -> None:
     assert body["model_version"] == "1.0.0-test"
     assert set(body["probabilities"].keys()) == set(MOVE_CLASSES)
     assert abs(sum(body["probabilities"].values()) - 1.0) < 1e-4
+
+
+def test_distilled_labeling_rules() -> None:
+    assert classify_distilled_move(True, 0.0, 200, 0, 150) == "great"
+    assert classify_distilled_move(False, 0.01, 20, 3, 250) == "brilliant"
+    assert classify_distilled_move(False, 0.15, 220, 0, 10) == "miss"
+    assert classify_distilled_move(False, 0.25, 10, 0, -200) == "blunder"
+    assert expected_points_white(0) == 0.5
