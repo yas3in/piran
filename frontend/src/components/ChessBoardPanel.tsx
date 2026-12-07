@@ -24,10 +24,10 @@ const BOARD_PALETTES: Record<
   { light: string; dark: string; lastLight: string; lastDark: string }
 > = {
   piran: {
-    light: '#fffcfc',
-    dark: '#00856f',
-    lastLight: '#d9f2ec',
-    lastDark: '#1ea58e',
+    light: '#ffffff',
+    dark: '#386e6c',
+    lastLight: '#d8eceb',
+    lastDark: '#4f8c89',
   },
   classic: {
     light: '#ebecd0',
