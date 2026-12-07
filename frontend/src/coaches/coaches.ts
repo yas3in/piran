@@ -2,7 +2,7 @@ import type { Locale } from '../stores/reviewStore';
 import type { ClassifiedPly } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
-export type CoachId = 'mustache';
+export type CoachId = 'mustache' | 'bober';
 
 export interface CoachProfile {
   id: CoachId;
@@ -24,6 +24,18 @@ export const COACHES: CoachProfile[] = [
       fa: 'مربی تاکتیکی و عمل‌گرا',
     },
   },
+  {
+    id: 'bober',
+    avatar: '/coaches/bober.jpg',
+    name: {
+      en: 'Bober',
+      fa: 'استاد بوبر',
+    },
+    title: {
+      en: 'Positional & Strategic Coach',
+      fa: 'مربی استراتژیک و پوزیشنی',
+    },
+  },
 ];
 
 export function getCoachById(id: CoachId): CoachProfile {
@@ -31,25 +43,31 @@ export function getCoachById(id: CoachId): CoachProfile {
 }
 
 export function generateCoachCommentary(
-  _coachId: CoachId,
+  coachId: CoachId,
   ply: ClassifiedPly | null,
   locale: Locale,
   whiteAccuracy?: number,
   blackAccuracy?: number,
 ): string {
+  const isBober = coachId === 'bober';
+
   if (!ply) {
     if (locale === 'fa') {
       const accNote =
         whiteAccuracy !== undefined && blackAccuracy !== undefined
           ? ` دقت سفید ${whiteAccuracy.toFixed(1)}٪ و سیاه ${blackAccuracy.toFixed(1)}٪ بود.`
           : '';
-      return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
+      return isBober
+        ? `درود! من استاد بوبر هستم. بیا ساختار و طرح بازی را حرکت‌به‌حرکت بررسی کنیم.${accNote}`
+        : `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
       whiteAccuracy !== undefined && blackAccuracy !== undefined
         ? ` White played at ${whiteAccuracy.toFixed(1)}% accuracy and Black at ${blackAccuracy.toFixed(1)}%.`
         : '';
-    return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
+    return isBober
+      ? `Hello! I'm Coach Bober. Let's analyze the plans and positional flow move by move.${accNote}`
+      : `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
 
   const { analysis, classification } = ply;
