@@ -2,7 +2,7 @@ import type { Locale } from '../stores/reviewStore';
 import type { ClassifiedPly } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
-export type CoachId = 'mustache' | 'bober' | 'matin-khan' | 'soozi';
+export type CoachId = 'mustache' | 'bober' | 'matin-khan' | 'soozi' | 'soozi-jr';
 
 export interface CoachProfile {
   id: CoachId;
@@ -60,6 +60,18 @@ export const COACHES: CoachProfile[] = [
       fa: 'مربی گشایش و تئوری',
     },
   },
+  {
+    id: 'soozi-jr',
+    avatar: '/coaches/soozi-jr.jpg',
+    name: {
+      en: 'Soozi JR',
+      fa: 'استاد سوزی جونیور',
+    },
+    title: {
+      en: 'Aggressive & Blitz Coach',
+      fa: 'مربی تهاجمی و بلیتس',
+    },
+  },
 ];
 
 export function getCoachById(id: CoachId): CoachProfile {
@@ -88,6 +100,9 @@ export function generateCoachCommentary(
       if (coachId === 'soozi') {
         return `سلام! من استاد سوزی هستم. بیا ببینیم از گشایش تا میانه بازی چطور طرح‌ریزی کردی.${accNote}`;
       }
+      if (coachId === 'soozi-jr') {
+        return `ایول! من سوزی جونیور هستم. بریم ببینیم کجاها حمله کردی و کجاها رقیب رو غافلگیر کردی!${accNote}`;
+      }
       return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
@@ -102,6 +117,9 @@ export function generateCoachCommentary(
     }
     if (coachId === 'soozi') {
       return `Hi! I'm Coach Soozi. Let's review your opening ideas and middlegame transitions.${accNote}`;
+    }
+    if (coachId === 'soozi-jr') {
+      return `Yo! I'm Soozi JR. Let's check the sharpest attacks and fastest tactical shots in your game!${accNote}`;
     }
     return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
