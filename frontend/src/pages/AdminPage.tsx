@@ -31,8 +31,65 @@ interface ArenaMove {
   evaluation: WhiteEvaluation;
 }
 
+type ArenaResultReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'threefold'
+  | 'insufficient'
+  | 'fifty_moves'
+  | 'move_limit'
+  | 'draw';
+
+interface ArenaResult {
+  score: '1 - 0' | '0 - 1' | '½ - ½';
+  pgnResult: '1-0' | '0-1' | '1/2-1/2';
+  winner: ArenaActor | 'draw';
+  reason: ArenaResultReason;
+}
+
+const MAX_ARENA_PLIES = 400; // 200 full moves safety circuit-breaker (chess 50-move / threefold rules usually trigger earlier)
 const INITIAL_FEN = new Chess().fen();
 const INITIAL_EVAL: WhiteEvaluation = { type: 'centipawns', value: 0 };
+
+function resolveArenaOutcome(
+  moves: ArenaMove[],
+  piranColor: PlayerColor,
+  engineReportedGameOver: boolean,
+  engineReportedCheckmate: boolean,
+): ArenaResult | null {
+  const probe = new Chess();
+  for (const m of moves) {
+    probe.move(m.san);
+  }
+
+  if (engineReportedCheckmate || probe.isCheckmate()) {
+    const winningColor: PlayerColor = moves.length % 2 === 1 ? 'white' : 'black';
+    const winner: ArenaActor = winningColor === piranColor ? 'piran_model' : 'stockfish_max';
+    return {
+      score: winningColor === 'white' ? '1 - 0' : '0 - 1',
+      pgnResult: winningColor === 'white' ? '1-0' : '0-1',
+      winner,
+      reason: 'checkmate',
+    };
+  }
+
+  if (probe.isStalemate()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'stalemate' };
+  }
+  if (probe.isThreefoldRepetition()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'threefold' };
+  }
+  if (probe.isInsufficientMaterial()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'insufficient' };
+  }
+  if (probe.isDrawByFiftyMoves()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'fifty_moves' };
+  }
+  if (probe.isDraw() || engineReportedGameOver) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'draw' };
+  }
+  return null;
+}
 
 export function AdminPage({ t }: AdminPageProps) {
   const queryClient = useQueryClient();
@@ -51,8 +108,27 @@ export function AdminPage({ t }: AdminPageProps) {
   const [viewPly, setViewPly] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
+  const [arenaResult, setArenaResult] = useState<ArenaResult | null>(null);
   const [arenaError, setArenaError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const sessionRef = useRef(0);
+  const arenaMovesRef = useRef<ArenaMove[]>([]);
+
+  const arenaReasonLabels: Record<ArenaResultReason, string> = {
+    checkmate: t.arenaReasonCheckmate,
+    stalemate: t.arenaReasonStalemate,
+    threefold: t.arenaReasonThreefold,
+    insufficient: t.arenaReasonInsufficient,
+    fifty_moves: t.arenaReasonFiftyMoves,
+    move_limit: t.arenaReasonMoveLimit,
+    draw: t.drawMessage,
+  };
+
+  const arenaWinnerLabels: Record<ArenaActor | 'draw', string> = {
+    piran_model: t.arenaPiranWon,
+    stockfish_max: t.arenaStockfishWon,
+    draw: t.arenaDrawResult,
+  };
 
   const benchmarkQuery = useQuery({
     queryKey: ['admin-benchmark'],
@@ -71,23 +147,45 @@ export function AdminPage({ t }: AdminPageProps) {
     sideToMove === piranColor ? 'piran_model' : 'stockfish_max';
 
   const stepMutation = useMutation({
-    mutationFn: ({ fen, actor }: { fen: string; actor: ArenaActor }) =>
-      piranApi.arenaStep(fen, actor),
-    onSuccess: (res) => {
-      setArenaMoves((prev) => {
-        const next = [
-          ...prev,
-          {
-            san: res.move_san,
-            uci: res.move_uci,
-            fenAfter: res.fen_after,
-            evaluation: res.white_evaluation,
-          },
-        ];
-        setViewPly(next.length);
-        return next;
-      });
-      if (res.is_game_over) {
+    mutationFn: async ({
+      fen,
+      actor,
+      sessionId,
+    }: {
+      fen: string;
+      actor: ArenaActor;
+      sessionId: number;
+    }) => {
+      const res = await piranApi.arenaStep(fen, actor);
+      return { res, sessionId };
+    },
+    onSuccess: ({ res, sessionId }) => {
+      if (sessionId !== sessionRef.current) return;
+      const next = [
+        ...arenaMovesRef.current,
+        {
+          san: res.move_san,
+          uci: res.move_uci,
+          fenAfter: res.fen_after,
+          evaluation: res.white_evaluation,
+        },
+      ];
+      arenaMovesRef.current = next;
+      setArenaMoves(next);
+      setViewPly(next.length);
+
+      const outcome = resolveArenaOutcome(next, piranColor, res.is_game_over, res.is_checkmate);
+      if (outcome) {
+        setArenaResult(outcome);
+        setIsGameOver(true);
+        setIsRunning(false);
+      } else if (next.length >= MAX_ARENA_PLIES) {
+        setArenaResult({
+          score: '½ - ½',
+          pgnResult: '1/2-1/2',
+          winner: 'draw',
+          reason: 'move_limit',
+        });
         setIsGameOver(true);
         setIsRunning(false);
       }
@@ -101,12 +199,20 @@ export function AdminPage({ t }: AdminPageProps) {
 
   useEffect(() => {
     if (!isRunning || isGameOver || stepMutation.isPending) return;
-    if (arenaMoves.length >= 160) {
+    if (arenaMoves.length >= MAX_ARENA_PLIES) {
+      setArenaResult({
+        score: '½ - ½',
+        pgnResult: '1/2-1/2',
+        winner: 'draw',
+        reason: 'move_limit',
+      });
+      setIsGameOver(true);
       setIsRunning(false);
       return;
     }
+    const activeSession = sessionRef.current;
     timerRef.current = window.setTimeout(() => {
-      stepMutation.mutate({ fen: latestFen, actor: currentActor });
+      stepMutation.mutate({ fen: latestFen, actor: currentActor, sessionId: activeSession });
     }, 350);
     return () => {
       if (timerRef.current !== null) {
@@ -116,12 +222,15 @@ export function AdminPage({ t }: AdminPageProps) {
   }, [isRunning, isGameOver, stepMutation.isPending, latestFen, currentActor, arenaMoves.length]);
 
   const resetArena = (nextColor: PlayerColor = piranColor) => {
+    sessionRef.current += 1;
+    arenaMovesRef.current = [];
     setIsRunning(false);
     setPiranColor(nextColor);
     setOrientation(nextColor);
     setArenaMoves([]);
     setViewPly(0);
     setIsGameOver(false);
+    setArenaResult(null);
     setArenaError(null);
   };
 
@@ -136,6 +245,8 @@ export function AdminPage({ t }: AdminPageProps) {
         piranColor === 'white' ? 'Piran ML Model' : 'Stockfish Max',
         'Black',
         piranColor === 'black' ? 'Piran ML Model' : 'Stockfish Max',
+        'Result',
+        arenaResult?.pgnResult ?? '*',
       );
       const created = await piranApi.createGame(game.pgn());
       const started = await piranApi.startAnalysis(created.game_id, analysisLevel);
@@ -429,11 +540,33 @@ export function AdminPage({ t }: AdminPageProps) {
                   {currentActor === 'piran_model' ? t.arenaPiranTurn : t.arenaStockfishTurn}
                 </span>
               ) : isGameOver ? (
-                <span className="font-semibold text-[var(--accent)]">{t.gameOverLabel}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--accent)]">
+                    {arenaResult ? arenaWinnerLabels[arenaResult.winner] : t.gameOverLabel}
+                    {arenaResult && (
+                      <span className="font-normal text-[var(--text-secondary)]">
+                        {' '}
+                        · {arenaReasonLabels[arenaResult.reason]}
+                      </span>
+                    )}
+                  </span>
+                  {arenaResult && (
+                    <span
+                      dir="ltr"
+                      className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-xs font-bold text-[var(--accent)]"
+                    >
+                      {arenaResult.score}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="text-[var(--text-secondary)]">
-                  {currentActor === 'piran_model' ? t.arenaPiranWhite : 'Stockfish Max'} · Ply{' '}
-                  {arenaMoves.length}
+                  {currentActor === 'piran_model'
+                    ? piranColor === 'white'
+                      ? t.arenaPiranWhite
+                      : t.arenaPiranBlack
+                    : 'Stockfish Max'}{' '}
+                  · Ply {arenaMoves.length}
                 </span>
               )}
             </div>

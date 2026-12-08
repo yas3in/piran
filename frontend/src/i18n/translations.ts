@@ -114,6 +114,15 @@ export interface TranslationBundle {
   arenaPiranBlack: string;
   arenaPiranTurn: string;
   arenaStockfishTurn: string;
+  arenaPiranWon: string;
+  arenaStockfishWon: string;
+  arenaDrawResult: string;
+  arenaReasonCheckmate: string;
+  arenaReasonStalemate: string;
+  arenaReasonThreefold: string;
+  arenaReasonInsufficient: string;
+  arenaReasonFiftyMoves: string;
+  arenaReasonMoveLimit: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -239,6 +248,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     arenaPiranBlack: 'Piran Model: Black',
     arenaPiranTurn: 'Piran Model is thinking...',
     arenaStockfishTurn: 'Stockfish Max is thinking...',
+    arenaPiranWon: 'Piran ML Model won',
+    arenaStockfishWon: 'Stockfish Max won',
+    arenaDrawResult: 'Draw',
+    arenaReasonCheckmate: 'Checkmate',
+    arenaReasonStalemate: 'Stalemate',
+    arenaReasonThreefold: 'Threefold repetition',
+    arenaReasonInsufficient: 'Insufficient material',
+    arenaReasonFiftyMoves: '50-move rule',
+    arenaReasonMoveLimit: '200-move safety limit',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -388,6 +406,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     arenaPiranBlack: 'مدل پیران: سیاه',
     arenaPiranTurn: 'مدل پیران در حال انتخاب حرکت...',
     arenaStockfishTurn: 'Stockfish (بالاترین لول) در حال فکر کردن...',
+    arenaPiranWon: 'مدل پیران برنده شد',
+    arenaStockfishWon: 'Stockfish Max برنده شد',
+    arenaDrawResult: 'بازی مساوی شد',
+    arenaReasonCheckmate: 'کیش و مات',
+    arenaReasonStalemate: 'پات',
+    arenaReasonThreefold: 'تکرار سه‌گانه وضعیت',
+    arenaReasonInsufficient: 'کمبود مهره برای مات',
+    arenaReasonFiftyMoves: 'قانون ۵۰ حرکت',
+    arenaReasonMoveLimit: 'سقف ۲۰۰ حرکت بدون پایان قطعی',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',
