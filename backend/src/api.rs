@@ -628,7 +628,14 @@ async fn arena_step_handler(
                 };
 
                 let fv = extract_features(&synthetic_ply);
-                let probs = state.model.predict(&fv).await?;
+                let probs = state
+                    .model
+                    .predict_with_context(
+                        &fv,
+                        Some(&synthetic_ply.fen_before),
+                        Some(&synthetic_ply.actual_move_uci),
+                    )
+                    .await?;
                 let score = probs
                     .distribution
                     .get(&MoveClassification::Best)

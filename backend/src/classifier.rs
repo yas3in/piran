@@ -54,40 +54,59 @@ impl HybridClassifier {
         &self,
         features: &FeatureVector,
     ) -> Result<ClassificationResult, ClassifierError> {
-        let probs = self.model.predict(features).await?;
-        let (ml_prediction, ml_confidence) = probs.top_prediction();
+        self.classify_with_context(features, None, None).await
+    }
 
-        let (rule_class, rule_code) =
-            classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
+    pub async fn classify_with_context(
+        &self,
+        features: &FeatureVector,
+        fen_before: Option<&str>,
+        move_uci: Option<&str>,
+    ) -> Result<ClassificationResult, ClassifierError> {
+        let probs = self
+            .model
+            .predict_with_context(features, fen_before, move_uci)
+            .await?;
+        Ok(finalize_classification(features, probs))
+    }
+}
 
-        let mut reasons = vec![ClassificationReason {
-            code: rule_code.to_string(),
-            source: ReasonSource::Rule,
-        }];
+fn finalize_classification(
+    features: &FeatureVector,
+    probs: crate::ml_client::ClassProbabilities,
+) -> ClassificationResult {
+    let (ml_prediction, ml_confidence) = probs.top_prediction();
 
-        // Deterministic guardrails always anchor the final decision; ML prediction is
-        // recorded and boosts confidence when both agree.
-        let confidence = if ml_prediction == rule_class {
-            reasons.push(ClassificationReason {
-                code: "ml_model_agrees".to_string(),
-                source: ReasonSource::Model,
-            });
-            ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0)
-        } else {
-            reasons.push(ClassificationReason {
-                code: "ml_model_advisory_overridden_by_engine_rule".to_string(),
-                source: ReasonSource::Model,
-            });
-            0.75
-        };
+    let (rule_class, rule_code) =
+        classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
 
-        Ok(ClassificationResult {
-            classification: rule_class,
-            confidence,
-            ml_prediction,
-            ml_confidence,
-            reasons,
-        })
+    let mut reasons = vec![ClassificationReason {
+        code: rule_code.to_string(),
+        source: ReasonSource::Rule,
+    }];
+
+    // Deterministic guardrails always anchor the final decision; ML prediction is
+    // recorded and boosts confidence when both agree.
+    let confidence = if ml_prediction == rule_class {
+        reasons.push(ClassificationReason {
+            code: "ml_model_agrees".to_string(),
+            source: ReasonSource::Model,
+        });
+        ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0)
+    } else {
+        reasons.push(ClassificationReason {
+            code: "ml_model_advisory_overridden_by_engine_rule".to_string(),
+            source: ReasonSource::Model,
+        });
+        0.75
+    };
+
+    ClassificationResult {
+        classification: rule_class,
+        confidence,
+        ml_prediction,
+        ml_confidence,
+        reasons,
     }
 }
 

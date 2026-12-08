@@ -22,6 +22,10 @@ pub struct ModelMetadata {
 pub struct InferenceRequest {
     pub feature_schema_version: String,
     pub features: FeatureVector,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fen_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_uci: Option<String>,
 }
 
 /// Language-independent HTTP/ONNX inference response payload.
@@ -62,6 +66,15 @@ pub trait MoveClassifierModel: Send + Sync {
     fn metadata(&self) -> &ModelMetadata;
 
     async fn predict(&self, features: &FeatureVector) -> Result<ClassProbabilities, MlClientError>;
+
+    async fn predict_with_context(
+        &self,
+        features: &FeatureVector,
+        _fen_before: Option<&str>,
+        _move_uci: Option<&str>,
+    ) -> Result<ClassProbabilities, MlClientError> {
+        self.predict(features).await
+    }
 }
 
 /// Deterministic baseline model used in Phases 1-3 before an ML artifact is deployed.
@@ -208,32 +221,23 @@ impl HttpMlClientAdapter {
             http,
             base_url: base_url.into().trim_end_matches('/').to_string(),
             metadata: ModelMetadata {
-                model_id: "piran-gbdt-http".to_string(),
+                model_id: "piran-chessnet-http".to_string(),
                 version: model_version.into(),
-                feature_schema_version: "v1".to_string(),
+                feature_schema_version: "v2".to_string(),
                 status: "active".to_string(),
                 supported_classes: all_move_classes(),
             },
         })
     }
-}
 
-#[async_trait]
-impl MoveClassifierModel for HttpMlClientAdapter {
-    fn metadata(&self) -> &ModelMetadata {
-        &self.metadata
-    }
-
-    async fn predict(&self, features: &FeatureVector) -> Result<ClassProbabilities, MlClientError> {
-        let req_body = InferenceRequest {
-            feature_schema_version: self.metadata.feature_schema_version.clone(),
-            features: features.clone(),
-        };
-
+    async fn post_inference(
+        &self,
+        req_body: &InferenceRequest,
+    ) -> Result<ClassProbabilities, MlClientError> {
         let res = self
             .http
             .post(format!("{}/predict", self.base_url))
-            .json(&req_body)
+            .json(req_body)
             .send()
             .await
             .map_err(|e| MlClientError::Unavailable(e.to_string()))?;
@@ -259,6 +263,32 @@ impl MoveClassifierModel for HttpMlClientAdapter {
         Ok(ClassProbabilities {
             distribution: parsed.probabilities,
         })
+    }
+}
+
+#[async_trait]
+impl MoveClassifierModel for HttpMlClientAdapter {
+    fn metadata(&self) -> &ModelMetadata {
+        &self.metadata
+    }
+
+    async fn predict(&self, features: &FeatureVector) -> Result<ClassProbabilities, MlClientError> {
+        self.predict_with_context(features, None, None).await
+    }
+
+    async fn predict_with_context(
+        &self,
+        features: &FeatureVector,
+        fen_before: Option<&str>,
+        move_uci: Option<&str>,
+    ) -> Result<ClassProbabilities, MlClientError> {
+        let req_body = InferenceRequest {
+            feature_schema_version: self.metadata.feature_schema_version.clone(),
+            features: features.clone(),
+            fen_before: fen_before.map(str::to_string),
+            move_uci: move_uci.map(str::to_string),
+        };
+        self.post_inference(&req_body).await
     }
 }
 

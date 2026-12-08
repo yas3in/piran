@@ -60,7 +60,7 @@ async fn main() -> ExitCode {
     let model: Arc<dyn MoveClassifierModel> = match std::env::var("ML_SERVICE_URL") {
         Ok(url) if !url.trim().is_empty() => {
             tracing::info!("using HTTP ML inference service at {url}");
-            match HttpMlClientAdapter::new(url, "1.0.0") {
+            match HttpMlClientAdapter::new(url, "2.0.0") {
                 Ok(adapter) => Arc::new(adapter),
                 Err(err) => {
                     tracing::warn!("ML client init failed ({err}); falling back to baseline");
