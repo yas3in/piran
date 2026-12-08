@@ -111,8 +111,8 @@ def encode_samples(
     label_to_idx: dict[str, int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
     n = len(samples)
-    boards = np.empty((n, BOARD_CHANNELS, 8, 8), dtype=np.float32)
-    moves = np.empty((n, MOVE_VECTOR_DIM), dtype=np.float32)
+    boards = np.empty((n, BOARD_CHANNELS, 8, 8), dtype=np.uint8)
+    moves = np.empty((n, MOVE_VECTOR_DIM), dtype=np.uint8)
     tabs = np.empty((n, TABULAR_DIM), dtype=np.float32)
     labels = np.empty((n,), dtype=np.int64) if label_to_idx is not None else None
 
