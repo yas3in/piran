@@ -69,7 +69,9 @@ def _train_neural_from_arrays(
     torch.set_num_threads(max(1, min(4, os.cpu_count() or 4)))
 
     feat_mean = tr_tab.mean(axis=0).astype(np.float32)
-    feat_std = np.maximum(tr_tab.std(axis=0), 1e-6).astype(np.float32)
+    raw_std = tr_tab.std(axis=0)
+    # Never divide near-constant features (e.g. search_depth) by 1e-6: unseen depths would explode at inference.
+    feat_std = np.where(raw_std < 1e-3, 1.0, raw_std).astype(np.float32)
     tr_tab_norm = (tr_tab - feat_mean) / feat_std
     va_tab_norm = (va_tab - feat_mean) / feat_std
     ev_tab_norm = (ev_tab - feat_mean) / feat_std
