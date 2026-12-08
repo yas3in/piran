@@ -133,7 +133,8 @@ def test_train_and_serve_predict_contract(tmp_path: Path) -> None:
 
 def test_distilled_labeling_rules() -> None:
     assert classify_distilled_move(True, 0.0, 200, False, 150) == "great"
-    assert classify_distilled_move(False, 0.01, 20, True, 250) == "brilliant"
+    assert classify_distilled_move(False, 0.01, 20, True, 250, eval_before_for_player_cp=50) == "brilliant"
+    assert classify_distilled_move(False, 0.01, 20, True, 250, eval_before_for_player_cp=500) != "brilliant"
     assert classify_distilled_move(False, 0.15, 220, False, 10) == "miss"
     assert classify_distilled_move(False, 0.25, 10, False, -200) == "blunder"
     assert expected_points_white(0) == 0.5

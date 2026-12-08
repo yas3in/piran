@@ -67,7 +67,18 @@ impl HybridClassifier {
             .model
             .predict_with_context(features, fen_before, move_uci)
             .await?;
-        Ok(finalize_classification(features, probs))
+        Ok(finalize_classification(features, probs, fen_before))
+    }
+}
+
+fn eval_for_player(white_cp: i32, fen_before: Option<&str>) -> i32 {
+    let is_black = fen_before
+        .and_then(|f| f.split_whitespace().nth(1))
+        .is_some_and(|turn| turn == "b");
+    if is_black {
+        -white_cp
+    } else {
+        white_cp
     }
 }
 
@@ -86,6 +97,7 @@ fn severity_rank(cls: MoveClassification) -> Option<i8> {
 fn finalize_classification(
     features: &FeatureVector,
     probs: crate::ml_client::ClassProbabilities,
+    fen_before: Option<&str>,
 ) -> ClassificationResult {
     let (ml_prediction, ml_confidence) = probs.top_prediction();
 
@@ -97,17 +109,27 @@ fn finalize_classification(
         source: ReasonSource::Rule,
     }];
 
+    let eval_before_player = eval_for_player(features.evaluation_before_white_cp.0, fen_before);
+    let eval_after_player = eval_for_player(features.evaluation_after_white_cp.0, fen_before);
+
     // Tactical highlight classes (Brilliant, Great, Miss) come from the trained ML model
-    // gated by deterministic expected-points guardrails.
+    // gated by deterministic expected-points and position guardrails.
     let ml_allowed = match ml_prediction {
         MoveClassification::Brilliant => {
-            ml_confidence >= 0.45 && (features.is_best_move || features.expected_points_loss <= 0.03)
+            ml_confidence >= 0.45
+                && (features.is_best_move || features.expected_points_loss <= 0.03)
+                && eval_before_player <= 350
+                && eval_after_player >= -50
         }
         MoveClassification::Great => {
-            ml_confidence >= 0.45 && (features.is_best_move || features.expected_points_loss <= 0.025)
+            ml_confidence >= 0.45
+                && (features.is_best_move || features.expected_points_loss <= 0.025)
+                && eval_before_player <= 450
         }
         MoveClassification::Miss => {
-            ml_confidence >= 0.45 && !features.is_best_move && features.expected_points_loss >= 0.08
+            ml_confidence >= 0.45
+                && !features.is_best_move
+                && features.expected_points_loss >= 0.08
         }
         _ => {
             if features.is_best_move {

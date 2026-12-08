@@ -114,7 +114,7 @@ pub fn classify_by_ep_loss(is_best_move: bool, ep_loss: f64) -> (MoveClassificat
         )
     } else if ep_loss <= 0.05 {
         (MoveClassification::Good, "ep_loss_within_good_threshold")
-    } else if ep_loss <= 0.10 {
+    } else if ep_loss <= 0.095 {
         (
             MoveClassification::Inaccuracy,
             "ep_loss_within_inaccuracy_threshold",

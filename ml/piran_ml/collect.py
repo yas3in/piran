@@ -106,34 +106,47 @@ def is_piece_sacrifice(
     move: chess.Move,
     moved_by: chess.Color,
     after_best_reply_uci: str | None,
+    board_before: chess.Board | None = None,
+    eval_before_for_player_cp: int = 0,
+    eval_after_for_player_cp: int = 0,
 ) -> bool:
-    """Detects whether `move` leaves a piece (>= minor) en prise or sacrificed."""
+    """Detects whether `move` is a genuine sound piece sacrifice (Chess.com V2 criteria)."""
+    if eval_before_for_player_cp > 350 or eval_after_for_player_cp < -50:
+        return False
+
     piece = board_after.piece_at(move.to_square)
     if piece is None or piece.piece_type in (chess.PAWN, chess.KING):
         return False
 
     moved_val = PIECE_VALUES[piece.piece_type]
+    cap_piece = board_before.piece_at(move.to_square) if board_before is not None else None
+    captured_val = PIECE_VALUES[cap_piece.piece_type] if cap_piece is not None else 0
+
     opponent = not moved_by
     attackers = board_after.attackers(opponent, move.to_square)
     if not attackers:
         return False
-
-    # Opponent's top engine reply captures the piece we just moved
-    if after_best_reply_uci and len(after_best_reply_uci) >= 4:
-        if after_best_reply_uci[2:4] == chess.square_name(move.to_square):
-            return True
-
-    # Undefended piece left on an attacked square, or attacked by a lesser-value piece
-    defenders = board_after.attackers(moved_by, move.to_square)
-    if not defenders:
-        return True
 
     min_attacker_val = min(
         PIECE_VALUES[board_after.piece_at(sq).piece_type]
         for sq in attackers
         if board_after.piece_at(sq) is not None
     )
-    return min_attacker_val < moved_val
+
+    # Capturing material and only challenged by equal/higher piece (e.g. pawn-grab fork) is tactical Great, not sacrifice.
+    if captured_val > 0 and min_attacker_val >= moved_val:
+        return False
+
+    net_risk = moved_val - captured_val
+    if after_best_reply_uci and len(after_best_reply_uci) >= 4:
+        if after_best_reply_uci[2:4] == chess.square_name(move.to_square):
+            return net_risk >= 2
+
+    defenders = board_after.attackers(moved_by, move.to_square)
+    if not defenders:
+        return net_risk >= 2
+
+    return min_attacker_val < moved_val and net_risk >= 2
 
 
 def classify_distilled_move(
@@ -142,18 +155,36 @@ def classify_distilled_move(
     candidate_gap_cp: int | None,
     is_sacrifice: bool,
     eval_after_for_player_cp: int,
+    eval_before_for_player_cp: int = 0,
+    ep_before: float | None = None,
+    ep_line2: float | None = None,
 ) -> MoveClass:
-    # Brilliant: sacrifices a piece while remaining best/excellent and non-losing.
-    if is_sacrifice and ep_loss <= 0.025 and eval_after_for_player_cp >= -50:
+    # Brilliant: sound genuine piece sacrifice when not already overwhelmingly winning.
+    if (
+        is_sacrifice
+        and ep_loss <= 0.025
+        and eval_before_for_player_cp <= 350
+        and eval_after_for_player_cp >= -50
+    ):
         return "brilliant"
 
-    # Great: only good move (significant gap over 2nd best candidate).
-    if is_best and candidate_gap_cp is not None and candidate_gap_cp >= 150:
-        return "great"
+    ep_gap = max(0.0, ep_before - ep_line2) if (ep_before is not None and ep_line2 is not None) else None
 
-    # Miss: missed a major tactical opportunity when a strong alternative existed.
-    if not is_best and candidate_gap_cp is not None and candidate_gap_cp >= 200 and ep_loss >= 0.12:
-        return "miss"
+    # Great: only good move / critical turning point based on expected points gap.
+    if is_best:
+        if ep_gap is not None and ep_line2 is not None:
+            if ep_gap >= 0.095 and ep_line2 < 0.88:
+                return "great"
+        elif candidate_gap_cp is not None and candidate_gap_cp >= 120:
+            return "great"
+
+    # Miss: failed to find a clear winning tactical opportunity.
+    if not is_best:
+        if ep_gap is not None and ep_before is not None:
+            if ep_gap >= 0.14 and ep_loss >= 0.10 and ep_before >= 0.65:
+                return "miss"
+        elif candidate_gap_cp is not None and candidate_gap_cp >= 180 and ep_loss >= 0.10:
+            return "miss"
 
     if is_best or ep_loss <= 0.005:
         return "best"
@@ -161,7 +192,7 @@ def classify_distilled_move(
         return "excellent"
     if ep_loss <= 0.05:
         return "good"
-    if ep_loss <= 0.10:
+    if ep_loss <= 0.095:
         return "inaccuracy"
     if ep_loss <= 0.20:
         return "mistake"
@@ -457,13 +488,16 @@ def label_pgn_with_stockfish(
         is_castle = board.is_castling(move)
         is_promotion = move.promotion is not None
 
+        board_before = board.copy(stack=False)
         board.push(move)
         fen_after = board.fen()
         mat_after_white, non_pawn_total, w_cnt, b_cnt = material_stats(board)
 
         after_cp, after_lines, after_depth = analyze_board(board)
 
-        cpl = max(0, player_perspective_cp(prev_cp, turn) - player_perspective_cp(after_cp, turn))
+        eval_before_player = player_perspective_cp(prev_cp, turn)
+        eval_after_player = player_perspective_cp(after_cp, turn)
+        cpl = max(0, eval_before_player - eval_after_player)
         ep_before = player_perspective_ep(expected_points_white(prev_cp), turn)
         ep_after = player_perspective_ep(expected_points_white(after_cp), turn)
         ep_loss = max(0.0, ep_before - ep_after)
@@ -477,22 +511,35 @@ def label_pgn_with_stockfish(
         is_best = best_rank == 1 or (bool(prev_lines) and prev_lines[0][0] == move_uci)
 
         gap_cp: int | None = None
+        ep_line2: float | None = None
         if len(prev_lines) >= 2:
             gap_cp = max(
                 0,
                 player_perspective_cp(prev_lines[0][1], turn)
                 - player_perspective_cp(prev_lines[1][1], turn),
             )
+            ep_line2 = player_perspective_ep(expected_points_white(prev_lines[1][1]), turn)
 
         after_best_reply = after_lines[0][0] if after_lines else None
-        sacrifice = is_piece_sacrifice(board, move, turn, after_best_reply)
+        sacrifice = is_piece_sacrifice(
+            board,
+            move,
+            turn,
+            after_best_reply,
+            board_before=board_before,
+            eval_before_for_player_cp=eval_before_player,
+            eval_after_for_player_cp=eval_after_player,
+        )
 
         label = classify_distilled_move(
             is_best=is_best,
             ep_loss=ep_loss,
             candidate_gap_cp=gap_cp,
             is_sacrifice=sacrifice,
-            eval_after_for_player_cp=player_perspective_cp(after_cp, turn),
+            eval_after_for_player_cp=eval_after_player,
+            eval_before_for_player_cp=eval_before_player,
+            ep_before=ep_before,
+            ep_line2=ep_line2,
         )
 
         player_color: Literal["white", "black"] = "white" if turn == chess.WHITE else "black"
@@ -536,6 +583,71 @@ def label_pgn_with_stockfish(
         prev_depth = after_depth
 
     return samples
+
+
+def relabel_dataset_jsonl(jsonl_path: str | Path) -> dict[str, int]:
+    """Re-applies calibrated Chess.com V2 distillation rules across an existing JSONL file."""
+    src = Path(jsonl_path)
+    tmp = src.with_suffix(".jsonl.relabel.tmp")
+    dist: dict[str, int] = {}
+
+    with src.open("r", encoding="utf-8") as fin, tmp.open("w", encoding="utf-8") as fout:
+        for raw in fin:
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            sample = DatasetSample.model_validate_json(stripped)
+            fv = sample.features
+            color = chess.WHITE if sample.player_color == "white" else chess.BLACK
+
+            eval_before_player = player_perspective_cp(fv.evaluation_before_white_cp, color)
+            eval_after_player = player_perspective_cp(fv.evaluation_after_white_cp, color)
+            ep_before = player_perspective_ep(
+                expected_points_white(fv.evaluation_before_white_cp), color
+            )
+
+            ep_line2: float | None = None
+            if fv.candidate_eval_gap_player_cp is not None:
+                best_player_cp = eval_before_player
+                line2_player_cp = max(-10_000, min(10_000, best_player_cp - fv.candidate_eval_gap_player_cp))
+                line2_white_cp = line2_player_cp if color == chess.WHITE else -line2_player_cp
+                ep_line2 = player_perspective_ep(expected_points_white(line2_white_cp), color)
+
+            is_sacrifice = False
+            if eval_before_player <= 350 and eval_after_player >= -50:
+                try:
+                    board_before = chess.Board(sample.fen_before)
+                    mv = chess.Move.from_uci(sample.move_uci)
+                    if mv in board_before.legal_moves:
+                        board_after = chess.Board(sample.fen_after)
+                        is_sacrifice = is_piece_sacrifice(
+                            board_after,
+                            mv,
+                            color,
+                            after_best_reply_uci=None,
+                            board_before=board_before,
+                            eval_before_for_player_cp=eval_before_player,
+                            eval_after_for_player_cp=eval_after_player,
+                        )
+                except Exception:
+                    is_sacrifice = False
+
+            new_label = classify_distilled_move(
+                is_best=fv.is_best_move,
+                ep_loss=fv.expected_points_loss,
+                candidate_gap_cp=fv.candidate_eval_gap_player_cp,
+                is_sacrifice=is_sacrifice,
+                eval_after_for_player_cp=eval_after_player,
+                eval_before_for_player_cp=eval_before_player,
+                ep_before=ep_before,
+                ep_line2=ep_line2,
+            )
+            sample.label = new_label
+            fout.write(sample.model_dump_json() + "\n")
+            dist[new_label] = dist.get(new_label, 0) + 1
+
+    tmp.replace(src)
+    return dict(sorted(dist.items()))
 
 
 def _label_game_batch(
@@ -611,7 +723,18 @@ def main() -> None:
         "--min-elo",
         type=int,
         default=0,
-        help="Minimum Chess.com rating required for sampled country players (e.g. 1000)",
+        help="Minimum Chess.com rating required for sampled country players (0 for all)",
+    )
+    parser.add_argument(
+        "--max-elo",
+        type=int,
+        default=0,
+        help="Maximum Chess.com rating allowed for sampled country players (0 for unlimited)",
+    )
+    parser.add_argument(
+        "--relabel-existing",
+        action="store_true",
+        help="Re-apply current calibrated labeling rules to existing --out JSONL before exiting/collecting",
     )
     parser.add_argument(
         "--sample-pool-size",
@@ -669,13 +792,49 @@ def main() -> None:
         else out_path.parent / "trained_players.json"
     )
     trained_players = load_trained_players(manifest_path)
-    existing = load_jsonl(out_path) if out_path.exists() else []
-    existing_game_ids = {s.game_id for s in existing}
-    collected: list[DatasetSample] = list(existing)
+
+    if args.relabel_existing and out_path.exists():
+        print(f"Relabeling existing dataset {out_path} with Chess.com V2 rules...")
+        relabel_dist = relabel_dataset_jsonl(out_path)
+        print("Relabeled distribution:", relabel_dist)
+
+    existing_game_ids: set[str] = set()
+    dist_counts: dict[str, int] = {}
+    total_samples_count = 0
+    if out_path.exists():
+        with out_path.open("r", encoding="utf-8") as fin:
+            for raw in fin:
+                stripped = raw.strip()
+                if not stripped:
+                    continue
+                row = json.loads(stripped)
+                existing_game_ids.add(str(row["game_id"]))
+                lbl = str(row["label"])
+                dist_counts[lbl] = dist_counts.get(lbl, 0) + 1
+                total_samples_count += 1
 
     skip_players = args.skip_trained_players and not args.retrain_players
     max_archives = None if args.max_archives == 0 else args.max_archives
-    excluded = set(trained_players.keys()) if skip_players else set()
+
+    def _is_already_trained_entry(entry: dict[str, Any]) -> bool:
+        status = str(entry.get("status", ""))
+        if entry.get("new_games_added", 0) > 0 or entry.get("seeded_from_history"):
+            return True
+        if status.startswith("below_min_elo_") or status.startswith("out_of_elo_range_"):
+            # Re-evaluate previously out-of-range players if they fit the current [min_elo, max_elo] window.
+            cached_rating = entry.get("max_rating")
+            if cached_rating is None:
+                return True
+            if cached_rating >= args.min_elo and (args.max_elo == 0 or cached_rating <= args.max_elo):
+                return False
+            return True
+        return status == "" and entry.get("checked_at") is not None
+
+    excluded = (
+        {k for k, v in trained_players.items() if _is_already_trained_entry(v)}
+        if skip_players
+        else set()
+    )
 
     discovery_pools: list[tuple[str, list[str]]] = []
     if args.username:
@@ -702,14 +861,26 @@ def main() -> None:
         print(f"Sampled {len(titled_users)} titled candidate(s) from {titles}.")
         discovery_pools.append(("titled", titled_users))
     if args.countries is not None:
+        reusable_low_elo = [
+            str(v.get("username", k))
+            for k, v in trained_players.items()
+            if k not in excluded
+            and (
+                str(v.get("status", "")).startswith("below_min_elo_")
+                or str(v.get("status", "")).startswith("out_of_elo_range_")
+            )
+        ]
         countries = args.countries if args.countries else ["IR", "US", "DE", "IN", "GB"]
-        country_users = fetch_chesscom_country_usernames(
+        country_users = reusable_low_elo + fetch_chesscom_country_usernames(
             countries=countries,
             sample_per_country=args.sample_pool_size,
-            exclude_usernames=excluded,
+            exclude_usernames=excluded | {u.lower() for u in reusable_low_elo},
             seed=args.seed,
         )
-        print(f"Sampled {len(country_users)} country candidate(s) from {countries}.")
+        print(
+            f"Sampled {len(country_users)} country candidate(s) from {countries} "
+            f"(including {len(reusable_low_elo)} cached low-Elo candidates)."
+        )
         discovery_pools.append(("country", country_users))
 
     targets = _interleave_sources(discovery_pools)
@@ -723,27 +894,27 @@ def main() -> None:
         or args.countries is not None
     )
     processed_with_games = 0
-    total_samples_count = len(collected)
-    dist_counts = label_distribution(collected)
 
     with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as stats_client:
         for source_tag, raw_user in targets:
             norm_user = raw_user.strip().lower()
             if not norm_user:
                 continue
-            if skip_players and norm_user in trained_players:
+            if skip_players and norm_user in excluded:
                 continue
             if is_discovery_mode and processed_with_games >= args.max_players:
                 break
 
             max_rating: int | None = None
-            if args.min_elo > 0 and source_tag == "country":
+            if (args.min_elo > 0 or args.max_elo > 0) and source_tag == "country":
                 max_rating = fetch_player_max_rating(stats_client, raw_user)
-                if max_rating is None or max_rating < args.min_elo:
+                too_low = max_rating is None or (args.min_elo > 0 and max_rating < args.min_elo)
+                too_high = max_rating is not None and args.max_elo > 0 and max_rating > args.max_elo
+                if too_low or too_high:
                     trained_players[norm_user] = {
                         "username": raw_user,
                         "source": source_tag,
-                        "status": f"below_min_elo_{args.min_elo}",
+                        "status": f"out_of_elo_range_{args.min_elo}_{args.max_elo}",
                         "max_rating": max_rating,
                         "new_games_added": 0,
                         "checked_at": datetime.now(timezone.utc).isoformat(),

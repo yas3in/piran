@@ -69,7 +69,7 @@ pub fn expected_points_from_white_eval(eval: WhiteEvaluation) -> ExpectedPoints 
 }
 
 fn per_move_accuracy(ep_loss: f64) -> f64 {
-    let raw = 103.1668 * (-7.5 * ep_loss.max(0.0)).exp() - 3.1669;
+    let raw = 103.1668 * (-8.2 * ep_loss.max(0.0)).exp() - 3.1669;
     raw.clamp(0.0, 100.0)
 }
 
