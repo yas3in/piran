@@ -7,3 +7,4 @@ joblib>=1.4.0
 pytest>=8.3.0
 httpx>=0.28.0
 chess>=1.11.0
+torch>=2.5.0

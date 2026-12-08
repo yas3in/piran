@@ -5,6 +5,7 @@ import concurrent.futures
 import io
 import json
 import math
+import random
 import shutil
 import time
 from datetime import datetime, timezone
@@ -16,11 +17,17 @@ import chess.engine
 import chess.pgn
 import httpx
 
-from .dataset import deduplicate_samples, label_distribution, load_jsonl, save_jsonl
+from .dataset import append_jsonl, deduplicate_samples, label_distribution, load_jsonl
 from .schema import DatasetSample, FeatureVector, MoveClass, PositionPhase
 
 CHESSCOM_HEADERS = {"User-Agent": "PiranChessMLCollector/0.1 (contact: piran-app)"}
 DEFAULT_LEADERBOARD_CATEGORIES: tuple[str, ...] = ("live_rapid",)
+RATING_STATS_KEYS: tuple[str, ...] = (
+    "chess_rapid",
+    "chess_blitz",
+    "chess_bullet",
+    "chess_daily",
+)
 
 PIECE_VALUES: dict[chess.PieceType, int] = {
     chess.PAWN: 1,
@@ -177,6 +184,128 @@ def _get_json_with_retry(
             continue
         resp.raise_for_status()
     return None
+
+
+def fetch_player_max_rating(
+    client: httpx.Client,
+    username: str,
+) -> int | None:
+    """Returns the player's highest current rating across standard Chess.com modes."""
+    clean = username.strip().lower()
+    stats = _get_json_with_retry(client, f"https://api.chess.com/pub/player/{clean}/stats")
+    if not stats:
+        return None
+    best_rating: int | None = None
+    for key in RATING_STATS_KEYS:
+        entry = stats.get(key)
+        if not isinstance(entry, dict):
+            continue
+        last = entry.get("last")
+        if isinstance(last, dict) and isinstance(last.get("rating"), (int, float)):
+            rating = int(last["rating"])
+            if best_rating is None or rating > best_rating:
+                best_rating = rating
+    return best_rating
+
+
+def _collect_filtered_usernames(
+    raw_usernames: list[str],
+    exclude: set[str],
+    sample_limit: int | None = None,
+    seed: int | None = None,
+) -> list[str]:
+    candidates = [
+        u.strip()
+        for u in raw_usernames
+        if u and u.strip() and u.strip().lower() not in exclude
+    ]
+    if seed is not None:
+        rng = random.Random(seed)
+        rng.shuffle(candidates)
+    if sample_limit is not None and sample_limit > 0:
+        candidates = candidates[:sample_limit]
+    return candidates
+
+
+def fetch_chesscom_titled_usernames(
+    titles: list[str] | tuple[str, ...] = ("FM", "IM", "CM", "NM"),
+    sample_per_title: int = 80,
+    exclude_usernames: set[str] | None = None,
+    seed: int = 42,
+) -> list[str]:
+    excluded = {u.strip().lower() for u in (exclude_usernames or set()) if u.strip()}
+    seen: set[str] = set()
+    ordered: list[str] = []
+
+    with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as client:
+        for idx, title in enumerate(titles):
+            data = _get_json_with_retry(
+                client, f"https://api.chess.com/pub/titled/{title.strip().upper()}"
+            )
+            if not data or not isinstance(data.get("players"), list):
+                continue
+            picked = _collect_filtered_usernames(
+                data["players"],
+                excluded | seen,
+                sample_limit=sample_per_title,
+                seed=seed + idx,
+            )
+            for u in picked:
+                seen.add(u.lower())
+                ordered.append(u)
+    return ordered
+
+
+def fetch_chesscom_country_usernames(
+    countries: list[str] | tuple[str, ...] = ("IR", "US", "DE", "IN", "GB"),
+    sample_per_country: int = 120,
+    exclude_usernames: set[str] | None = None,
+    seed: int = 42,
+) -> list[str]:
+    excluded = {u.strip().lower() for u in (exclude_usernames or set()) if u.strip()}
+    seen: set[str] = set()
+    ordered: list[str] = []
+
+    with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as client:
+        for idx, iso in enumerate(countries):
+            data = _get_json_with_retry(
+                client, f"https://api.chess.com/pub/country/{iso.strip().upper()}/players"
+            )
+            if not data or not isinstance(data.get("players"), list):
+                continue
+            picked = _collect_filtered_usernames(
+                data["players"],
+                excluded | seen,
+                sample_limit=sample_per_country,
+                seed=seed + idx,
+            )
+            for u in picked:
+                seen.add(u.lower())
+                ordered.append(u)
+    return ordered
+
+
+def _interleave_sources(
+    pools: list[tuple[str, list[str]]],
+) -> list[tuple[str, str]]:
+    """Round-robin interleaves candidate lists across distinct sources without duplicates."""
+    seen: set[str] = set()
+    merged: list[tuple[str, str]] = []
+    iterators = [(tag, iter(users)) for tag, users in pools if users]
+    while iterators:
+        next_round: list[tuple[str, Any]] = []
+        for tag, it in iterators:
+            try:
+                user = next(it)
+            except StopIteration:
+                continue
+            norm = user.strip().lower()
+            if norm and norm not in seen:
+                seen.add(norm)
+                merged.append((tag, user))
+            next_round.append((tag, it))
+        iterators = next_round
+    return merged
 
 
 def fetch_chesscom_leaderboard_usernames(
@@ -467,10 +596,40 @@ def main() -> None:
         help="Chess.com leaderboard categories (e.g. live_rapid live_blitz)",
     )
     parser.add_argument(
+        "--titled",
+        nargs="*",
+        default=None,
+        help="Chess.com titled player pools (e.g. FM IM CM NM GM)",
+    )
+    parser.add_argument(
+        "--countries",
+        nargs="*",
+        default=None,
+        help="Chess.com country ISO codes to sample players from (e.g. IR US DE IN GB)",
+    )
+    parser.add_argument(
+        "--min-elo",
+        type=int,
+        default=0,
+        help="Minimum Chess.com rating required for sampled country players (e.g. 1000)",
+    )
+    parser.add_argument(
+        "--sample-pool-size",
+        type=int,
+        default=80,
+        help="Candidates sampled per titled/country category before filtering",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for sampling titled/country candidate pools",
+    )
+    parser.add_argument(
         "--max-players",
         type=int,
         default=30,
-        help="Max new leaderboard players with games to process",
+        help="Max new discovery players with games to process",
     )
     parser.add_argument("--max-games", type=int, default=15, help="Max new games per player")
     parser.add_argument(
@@ -516,74 +675,135 @@ def main() -> None:
 
     skip_players = args.skip_trained_players and not args.retrain_players
     max_archives = None if args.max_archives == 0 else args.max_archives
+    excluded = set(trained_players.keys()) if skip_players else set()
 
-    target_usernames: list[str] = list(args.username or [])
+    discovery_pools: list[tuple[str, list[str]]] = []
+    if args.username:
+        discovery_pools.append(("explicit", list(args.username)))
     if args.leaderboard is not None:
         categories = args.leaderboard if args.leaderboard else list(DEFAULT_LEADERBOARD_CATEGORIES)
         lb_users = fetch_chesscom_leaderboard_usernames(
             categories=categories,
             limit=None,
-            exclude_usernames=set(trained_players.keys()) if skip_players else None,
+            exclude_usernames=excluded,
         )
         print(
-            f"Fetched {len(lb_users)} candidate player(s) from Chess.com leaderboard {categories} "
-            f"(skipped {len(trained_players)} trained players)."
+            f"Fetched {len(lb_users)} candidate player(s) from leaderboard {categories}."
         )
-        target_usernames.extend(lb_users)
+        discovery_pools.append(("leaderboard", lb_users))
+    if args.titled is not None:
+        titles = args.titled if args.titled else ["FM", "CM", "NM", "IM"]
+        titled_users = fetch_chesscom_titled_usernames(
+            titles=titles,
+            sample_per_title=args.sample_pool_size,
+            exclude_usernames=excluded,
+            seed=args.seed,
+        )
+        print(f"Sampled {len(titled_users)} titled candidate(s) from {titles}.")
+        discovery_pools.append(("titled", titled_users))
+    if args.countries is not None:
+        countries = args.countries if args.countries else ["IR", "US", "DE", "IN", "GB"]
+        country_users = fetch_chesscom_country_usernames(
+            countries=countries,
+            sample_per_country=args.sample_pool_size,
+            exclude_usernames=excluded,
+            seed=args.seed,
+        )
+        print(f"Sampled {len(country_users)} country candidate(s) from {countries}.")
+        discovery_pools.append(("country", country_users))
 
-    if not target_usernames:
+    targets = _interleave_sources(discovery_pools)
+    if not targets:
         print("No target usernames provided or remaining after filtering already-trained players.")
         return
 
+    is_discovery_mode = (
+        args.leaderboard is not None
+        or args.titled is not None
+        or args.countries is not None
+    )
     processed_with_games = 0
-    for raw_user in target_usernames:
-        norm_user = raw_user.strip().lower()
-        if not norm_user:
-            continue
-        if skip_players and norm_user in trained_players:
-            print(f"Skipping already-trained player '{raw_user}'.")
-            continue
-        if args.leaderboard is not None and processed_with_games >= args.max_players:
-            break
+    total_samples_count = len(collected)
+    dist_counts = label_distribution(collected)
 
-        games = fetch_chesscom_pgns(
-            raw_user,
-            max_games=args.max_games,
-            reviewed_only=args.reviewed_only,
-            existing_game_ids=existing_game_ids,
-            max_archives=max_archives,
-        )
-        if not games:
-            print(f"No new{' reviewed' if args.reviewed_only else ''} games found for '{raw_user}'.")
+    with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as stats_client:
+        for source_tag, raw_user in targets:
+            norm_user = raw_user.strip().lower()
+            if not norm_user:
+                continue
+            if skip_players and norm_user in trained_players:
+                continue
+            if is_discovery_mode and processed_with_games >= args.max_players:
+                break
+
+            max_rating: int | None = None
+            if args.min_elo > 0 and source_tag == "country":
+                max_rating = fetch_player_max_rating(stats_client, raw_user)
+                if max_rating is None or max_rating < args.min_elo:
+                    trained_players[norm_user] = {
+                        "username": raw_user,
+                        "source": source_tag,
+                        "status": f"below_min_elo_{args.min_elo}",
+                        "max_rating": max_rating,
+                        "new_games_added": 0,
+                        "checked_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    save_trained_players(manifest_path, trained_players)
+                    continue
+
+            games = fetch_chesscom_pgns(
+                raw_user,
+                max_games=args.max_games,
+                reviewed_only=args.reviewed_only,
+                existing_game_ids=existing_game_ids,
+                max_archives=max_archives,
+            )
+            if not games:
+                trained_players[norm_user] = {
+                    "username": raw_user,
+                    "source": source_tag,
+                    "max_rating": max_rating,
+                    "new_games_added": 0,
+                    "checked_at": datetime.now(timezone.utc).isoformat(),
+                }
+                save_trained_players(manifest_path, trained_players)
+                continue
+
+            processed_with_games += 1
+            elo_note = f", rating={max_rating}" if max_rating is not None else ""
+            print(
+                f"[{processed_with_games}/{args.max_players if is_discovery_mode else len(targets)}] "
+                f"Labeling {len(games)} new games for '{raw_user}' ({source_tag}{elo_note}, "
+                f"depth={args.depth}, workers={args.workers})..."
+            )
+            new_samples = label_games_parallel(
+                games, sf_path=sf_path, depth=args.depth, workers=args.workers
+            )
+            new_samples = [
+                s
+                for s in deduplicate_samples(new_samples)
+                if s.game_id not in existing_game_ids
+            ]
+            for gid, _ in games:
+                existing_game_ids.add(gid)
+
+            append_jsonl(new_samples, out_path)
+            total_samples_count += len(new_samples)
+            for s in new_samples:
+                dist_counts[s.label] = dist_counts.get(s.label, 0) + 1
+
             trained_players[norm_user] = {
                 "username": raw_user,
-                "new_games_added": 0,
+                "source": source_tag,
+                "max_rating": max_rating,
+                "new_games_added": len(games),
+                "samples_added": len(new_samples),
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             }
             save_trained_players(manifest_path, trained_players)
-            continue
 
-        processed_with_games += 1
-        print(
-            f"[{processed_with_games}] Labeling {len(games)} new games for '{raw_user}' "
-            f"(depth={args.depth}, workers={args.workers})..."
-        )
-        new_samples = label_games_parallel(games, sf_path=sf_path, depth=args.depth, workers=args.workers)
-        collected = deduplicate_samples(collected + new_samples)
-        for gid, _ in games:
-            existing_game_ids.add(gid)
-
-        save_jsonl(collected, out_path)
-        trained_players[norm_user] = {
-            "username": raw_user,
-            "new_games_added": len(games),
-            "samples_added": len(new_samples),
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }
-        save_trained_players(manifest_path, trained_players)
-
-    print(f"Saved {len(collected)} total samples to {out_path}")
-    print("Label distribution:", label_distribution(collected))
+    print(f"Saved {total_samples_count} total samples to {out_path}")
+    print("Label distribution:", dict(sorted(dist_counts.items())))
 
 
 if __name__ == "__main__":

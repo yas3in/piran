@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, Field
 
-FEATURE_SCHEMA_VERSION = "v1"
+FEATURE_SCHEMA_VERSION = "v2"
+SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("v1", "v2")
 
 MOVE_CLASSES: tuple[str, ...] = (
     "best",
@@ -99,6 +100,8 @@ class DatasetSample(BaseModel):
 class InferenceRequest(BaseModel):
     feature_schema_version: str
     features: FeatureVector
+    fen_before: str | None = None
+    move_uci: str | None = None
 
 
 class InferenceResponse(BaseModel):

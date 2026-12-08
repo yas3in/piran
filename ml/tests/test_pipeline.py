@@ -9,12 +9,20 @@ from fastapi.testclient import TestClient
 from piran_ml.collect import (
     classify_distilled_move,
     expected_points_white,
+    fetch_chesscom_country_usernames,
     fetch_chesscom_leaderboard_usernames,
     fetch_chesscom_pgns,
+    fetch_player_max_rating,
     load_trained_players,
     save_trained_players,
 )
 from piran_ml.dataset import split_by_game
+from piran_ml.model_nn import (
+    PiranChessNetV2,
+    count_parameters,
+    encode_fen_planes,
+    encode_move_vector,
+)
 from piran_ml.schema import DatasetSample, FeatureVector, MOVE_CLASSES
 from piran_ml.server import create_app
 from piran_ml.train import train_and_evaluate
@@ -78,9 +86,17 @@ def test_train_and_serve_predict_contract(tmp_path: Path) -> None:
         samples.append(_make_sample(f"g_{g}", 3, 0.28, "blunder"))
 
     artifact_dir = tmp_path / "artifacts"
-    meta = train_and_evaluate(samples, artifact_dir=artifact_dir, version="1.0.0-test")
+    meta = train_and_evaluate(
+        samples,
+        artifact_dir=artifact_dir,
+        version="2.0.0-test",
+        epochs=2,
+        batch_size=16,
+    )
     assert "macro_f1" in meta["metrics"]
-    assert (artifact_dir / "model.joblib").exists()
+    assert meta["hyperparameters"]["parameter_count"] == count_parameters(PiranChessNetV2())
+    assert meta["hyperparameters"]["parameter_count"] >= 1_950_000
+    assert (artifact_dir / "model.pt").exists()
 
     app = create_app(artifact_dir)
     client = TestClient(app)
@@ -88,17 +104,31 @@ def test_train_and_serve_predict_contract(tmp_path: Path) -> None:
     health = client.get("/health")
     assert health.status_code == 200
     assert health.json()["model_loaded"] is True
+    assert health.json()["model_kind"] == "nn"
 
     sample_fv = samples[0].features.model_dump()
-    pred = client.post(
+    pred_v1 = client.post(
         "/predict",
         json={"feature_schema_version": "v1", "features": sample_fv},
     )
-    assert pred.status_code == 200
-    body = pred.json()
-    assert body["model_version"] == "1.0.0-test"
-    assert set(body["probabilities"].keys()) == set(MOVE_CLASSES)
-    assert abs(sum(body["probabilities"].values()) - 1.0) < 1e-4
+    assert pred_v1.status_code == 200
+    body_v1 = pred_v1.json()
+    assert body_v1["model_version"] == "2.0.0-test"
+    assert set(body_v1["probabilities"].keys()) == set(MOVE_CLASSES)
+    assert abs(sum(body_v1["probabilities"].values()) - 1.0) < 1e-4
+
+    pred_v2 = client.post(
+        "/predict",
+        json={
+            "feature_schema_version": "v2",
+            "features": sample_fv,
+            "fen_before": samples[0].fen_before,
+            "move_uci": samples[0].move_uci,
+        },
+    )
+    assert pred_v2.status_code == 200
+    body_v2 = pred_v2.json()
+    assert abs(sum(body_v2["probabilities"].values()) - 1.0) < 1e-4
 
 
 def test_distilled_labeling_rules() -> None:
@@ -164,3 +194,47 @@ def test_leaderboard_and_deduplication(tmp_path: Path) -> None:
             existing_game_ids={"chesscom_333"},
         )
         assert [gid for gid, _ in games] == ["chesscom_111"]
+
+
+def test_fen_move_encoding_and_min_elo_filter() -> None:
+    planes = encode_fen_planes("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+    assert planes.shape == (17, 8, 8)
+    assert planes[0, 1, 4] == 1.0  # White pawn on e2 (rank=1, file=4)
+    assert planes[11, 7, 4] == 1.0  # Black king on e8 (rank=7, file=4)
+    assert planes[12, 0, 0] == 1.0  # White to move
+    assert planes[13, 0, 0] == 1.0  # White kingside castle
+
+    move_vec = encode_move_vector("e2e4")
+    assert move_vec.shape == (133,)
+    assert move_vec[1 * 8 + 4] == 1.0  # e2
+    assert move_vec[64 + 3 * 8 + 4] == 1.0  # e4
+    assert move_vec[128] == 1.0  # no promotion
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/country/IR/players"):
+            return httpx.Response(200, json={"players": ["low_user", "high_user"]})
+        if url.endswith("/player/low_user/stats"):
+            return httpx.Response(200, json={"chess_rapid": {"last": {"rating": 850}}})
+        if url.endswith("/player/high_user/stats"):
+            return httpx.Response(200, json={"chess_blitz": {"last": {"rating": 1450}}})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    orig_client = httpx.Client
+
+    def mock_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return orig_client(*args, **kwargs)
+
+    with patch("piran_ml.collect.httpx.Client", side_effect=mock_client):
+        candidates = fetch_chesscom_country_usernames(
+            countries=["IR"],
+            sample_per_country=10,
+            exclude_usernames=set(),
+            seed=1,
+        )
+        assert set(candidates) == {"low_user", "high_user"}
+        with httpx.Client() as client:
+            assert fetch_player_max_rating(client, "low_user") == 850
+            assert fetch_player_max_rating(client, "high_user") == 1450

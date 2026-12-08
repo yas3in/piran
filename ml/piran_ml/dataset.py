@@ -29,6 +29,16 @@ def save_jsonl(samples: list[DatasetSample], path: str | Path) -> None:
             f.write(sample.model_dump_json() + "\n")
 
 
+def append_jsonl(samples: list[DatasetSample], path: str | Path) -> None:
+    if not samples:
+        return
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("a", encoding="utf-8") as f:
+        for sample in samples:
+            f.write(sample.model_dump_json() + "\n")
+
+
 def deduplicate_samples(samples: list[DatasetSample]) -> list[DatasetSample]:
     seen: set[tuple[str, int]] = set()
     unique: list[DatasetSample] = []
