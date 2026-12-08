@@ -204,3 +204,65 @@ export interface ChessComPlayerGames {
   profile: ChessComPlayerProfile;
   games: ChessComGameItem[];
 }
+
+export interface BotMoveResponse {
+  move_uci: string;
+  move_san: string;
+  fen_after: string;
+  white_evaluation: WhiteEvaluation;
+  is_check: boolean;
+  is_checkmate: boolean;
+  is_game_over: boolean;
+}
+
+export interface PerClassMetric {
+  precision: number;
+  recall: number;
+  'f1-score': number;
+  support: number;
+}
+
+export interface ArtifactMetadata {
+  model_id: string;
+  version: string;
+  dataset_version: string;
+  feature_schema_version: string;
+  trained_at: string;
+  supported_classes: MoveClassification[];
+  hyperparameters?: Record<string, string | number>;
+  sample_counts: {
+    total: number;
+    train: number;
+    val: number;
+    test: number;
+  };
+  label_distribution: Record<string, number>;
+  metrics: {
+    accuracy?: number;
+    macro_f1: number;
+    weighted_f1: number;
+    estimated_review_elo?: number;
+    per_class: Record<string, PerClassMetric>;
+    confusion_matrix_labels: string[];
+    confusion_matrix: number[][];
+  };
+}
+
+export interface AdminBenchmarkResponse {
+  active_model: ModelMetadata;
+  reference_engine: string;
+  artifact_metadata: ArtifactMetadata | null;
+}
+
+export type ArenaActor = 'piran_model' | 'stockfish_max';
+
+export interface ArenaStepResponse {
+  move_uci: string;
+  move_san: string;
+  fen_after: string;
+  white_evaluation: WhiteEvaluation;
+  is_check: boolean;
+  is_checkmate: boolean;
+  is_game_over: boolean;
+  model_score: number | null;
+}

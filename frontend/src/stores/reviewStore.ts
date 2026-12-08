@@ -1,9 +1,10 @@
 import { create } from 'zustand';
+import type { CoachId } from '../coaches/coaches';
 import type { AnalysisLevel, PlayerColor } from '../types/piran';
 
 export type Locale = 'en' | 'fa';
 export type Theme = 'dark' | 'light';
-export type PageView = 'dashboard' | 'review';
+export type PageView = 'dashboard' | 'play' | 'review' | 'admin';
 export type PieceSet = 'maestro' | 'cburnett' | 'merida' | 'alpha' | 'staunty';
 export type BoardTheme = 'piran' | 'classic' | 'walnut' | 'slate';
 
@@ -20,6 +21,8 @@ interface ReviewState {
   explorationFen: string | null;
   pieceSet: PieceSet;
   boardTheme: BoardTheme;
+  selectedCoachId: CoachId;
+  soundEnabled: boolean;
 
   setLocale: (locale: Locale) => void;
   toggleTheme: () => void;
@@ -33,6 +36,8 @@ interface ReviewState {
   setExplorationFen: (fen: string | null) => void;
   setPieceSet: (pieceSet: PieceSet) => void;
   setBoardTheme: (boardTheme: BoardTheme) => void;
+  setSelectedCoachId: (coachId: CoachId) => void;
+  toggleSound: () => void;
 }
 
 export const useReviewStore = create<ReviewState>((set) => ({
@@ -48,6 +53,8 @@ export const useReviewStore = create<ReviewState>((set) => ({
   explorationFen: null,
   pieceSet: 'maestro',
   boardTheme: 'piran',
+  selectedCoachId: 'mustache',
+  soundEnabled: true,
 
   setLocale: (locale) => set({ locale }),
   toggleTheme: () =>
@@ -74,4 +81,6 @@ export const useReviewStore = create<ReviewState>((set) => ({
   setExplorationFen: (explorationFen) => set({ explorationFen }),
   setPieceSet: (pieceSet) => set({ pieceSet }),
   setBoardTheme: (boardTheme) => set({ boardTheme }),
+  setSelectedCoachId: (selectedCoachId) => set({ selectedCoachId }),
+  toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
 }));

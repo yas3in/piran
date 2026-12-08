@@ -87,19 +87,50 @@ def detect_phase(non_pawn_total: int, fullmove_number: int) -> PositionPhase:
     return "middlegame"
 
 
+def is_piece_sacrifice(
+    board_after: chess.Board,
+    move: chess.Move,
+    moved_by: chess.Color,
+    after_best_reply_uci: str | None,
+) -> bool:
+    """Detects whether `move` leaves a piece (>= minor) en prise or sacrificed."""
+    piece = board_after.piece_at(move.to_square)
+    if piece is None or piece.piece_type in (chess.PAWN, chess.KING):
+        return False
+
+    moved_val = PIECE_VALUES[piece.piece_type]
+    opponent = not moved_by
+    attackers = board_after.attackers(opponent, move.to_square)
+    if not attackers:
+        return False
+
+    # Opponent's top engine reply captures the piece we just moved
+    if after_best_reply_uci and len(after_best_reply_uci) >= 4:
+        if after_best_reply_uci[2:4] == chess.square_name(move.to_square):
+            return True
+
+    # Undefended piece left on an attacked square, or attacked by a lesser-value piece
+    defenders = board_after.attackers(moved_by, move.to_square)
+    if not defenders:
+        return True
+
+    min_attacker_val = min(
+        PIECE_VALUES[board_after.piece_at(sq).piece_type]
+        for sq in attackers
+        if board_after.piece_at(sq) is not None
+    )
+    return min_attacker_val < moved_val
+
+
 def classify_distilled_move(
     is_best: bool,
     ep_loss: float,
     candidate_gap_cp: int | None,
-    material_drop_for_player: int,
+    is_sacrifice: bool,
     eval_after_for_player_cp: int,
 ) -> MoveClass:
-    # Brilliant: sacrifices material (>= 2 pawns) while remaining best/excellent and non-losing.
-    if (
-        material_drop_for_player >= 2
-        and ep_loss <= 0.02
-        and eval_after_for_player_cp >= -50
-    ):
+    # Brilliant: sacrifices a piece while remaining best/excellent and non-losing.
+    if is_sacrifice and ep_loss <= 0.025 and eval_after_for_player_cp >= -50:
         return "brilliant"
 
     # Great: only good move (significant gap over 2nd best candidate).
@@ -132,7 +163,7 @@ def fetch_chesscom_pgns(
     headers = {"User-Agent": "PiranChessMLCollector/0.1 (contact: piran-app)"}
     results: list[tuple[str, str]] = []
 
-    with httpx.Client(headers=headers, timeout=20.0) as client:
+    with httpx.Client(headers=headers, timeout=20.0, trust_env=False) as client:
         arch_res = client.get(f"https://api.chess.com/pub/player/{clean}/games/archives")
         arch_res.raise_for_status()
         archives: list[str] = arch_res.json().get("archives", [])
@@ -231,15 +262,14 @@ def label_pgn_with_stockfish(
                 - player_perspective_cp(prev_lines[1][1], turn),
             )
 
-        mat_before_player = mat_before_white if turn == chess.WHITE else -mat_before_white
-        mat_after_player = mat_after_white if turn == chess.WHITE else -mat_after_white
-        mat_drop = max(0, mat_before_player - mat_after_player)
+        after_best_reply = after_lines[0][0] if after_lines else None
+        sacrifice = is_piece_sacrifice(board, move, turn, after_best_reply)
 
         label = classify_distilled_move(
             is_best=is_best,
             ep_loss=ep_loss,
             candidate_gap_cp=gap_cp,
-            material_drop_for_player=mat_drop,
+            is_sacrifice=sacrifice,
             eval_after_for_player_cp=player_perspective_cp(after_cp, turn),
         )
 

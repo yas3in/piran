@@ -15,13 +15,18 @@ use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
+use crate::analysis::AnalyzedPly;
+use crate::chess::Position;
 use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeChessComClient};
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
-use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
-use crate::engine::{EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation};
+use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus, MoveClassification};
+use crate::engine::{
+    BotMoveRequest, EngineAnalyzer, EngineSearchRequest, FakeEngineAdapter, WhiteEvaluation,
+};
+use crate::features::extract_features;
 use crate::jobs::{InMemoryJobQueue, JobError};
-use crate::ml_client::{ModelMetadata, MoveClassifierModel, RuleFallbackModel};
+use crate::ml_client::{MlClientError, ModelMetadata, MoveClassifierModel, RuleFallbackModel};
 use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
 use crate::reports::{self, ClassifiedPly, GameReport};
 
@@ -39,6 +44,7 @@ pub struct AppState {
     pub games: Arc<RwLock<HashMap<GameId, StoredGame>>>,
     pub reports: Arc<RwLock<HashMap<GameId, GameReport>>>,
     pub job_queue: InMemoryJobQueue,
+    pub engine: Arc<dyn EngineAnalyzer>,
     pub model: Arc<dyn MoveClassifierModel>,
     pub chesscom: Arc<dyn ChessComClient>,
     pub pgn_limits: PgnLimits,
@@ -56,7 +62,8 @@ impl AppState {
             db_pool,
             games: Arc::new(RwLock::new(HashMap::new())),
             reports: Arc::new(RwLock::new(HashMap::new())),
-            job_queue: InMemoryJobQueue::new(engine),
+            job_queue: InMemoryJobQueue::new(Arc::clone(&engine)),
+            engine,
             model,
             chesscom,
             pgn_limits,
@@ -105,6 +112,12 @@ impl From<JobError> for ApiError {
 
 impl From<ClassifierError> for ApiError {
     fn from(err: ClassifierError) -> Self {
+        Self::Internal(err.to_string())
+    }
+}
+
+impl From<MlClientError> for ApiError {
+    fn from(err: MlClientError) -> Self {
         Self::Internal(err.to_string())
     }
 }
@@ -230,6 +243,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/analysis/{job_id}", get(get_job_status))
         .route("/api/v1/models/current", get(get_current_model))
+        .route("/api/v1/admin/benchmark", get(get_admin_benchmark))
+        .route("/api/v1/arena/step", post(arena_step_handler))
+        .route("/api/v1/bot/move", post(play_bot_move_handler))
         .route(
             "/api/v1/chesscom/players/{username}/games",
             get(fetch_chesscom_player_games),
@@ -478,8 +494,276 @@ async fn export_game_dataset(
     Ok(Json(rows))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArenaActor {
+    PiranModel,
+    StockfishMax,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArenaStepRequest {
+    pub fen: String,
+    pub actor: ArenaActor,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ArenaStepResponse {
+    pub move_uci: String,
+    pub move_san: String,
+    pub fen_after: String,
+    pub white_evaluation: WhiteEvaluation,
+    pub is_check: bool,
+    pub is_checkmate: bool,
+    pub is_game_over: bool,
+    pub model_score: Option<f64>,
+}
+
+async fn arena_step_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<ArenaStepRequest>,
+) -> Result<Json<ArenaStepResponse>, ApiError> {
+    let mut pos =
+        Position::from_fen(&payload.fen).map_err(|err| ApiError::BadRequest(err.to_string()))?;
+
+    if pos.is_game_over() {
+        return Err(ApiError::Conflict("game is already over".to_string()));
+    }
+
+    let side_to_move = pos.side_to_move();
+
+    match payload.actor {
+        ArenaActor::StockfishMax => {
+            let bot_res = state
+                .engine
+                .play_bot_move(BotMoveRequest {
+                    fen: payload.fen,
+                    side_to_move,
+                    target_elo: 3200,
+                })
+                .await
+                .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            let applied = pos
+                .play_uci(&bot_res.move_uci)
+                .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            Ok(Json(ArenaStepResponse {
+                move_uci: applied.uci,
+                move_san: applied.san,
+                fen_after: applied.fen_after,
+                white_evaluation: bot_res.white_evaluation,
+                is_check: pos.is_check(),
+                is_checkmate: pos.is_checkmate(),
+                is_game_over: pos.is_game_over(),
+                model_score: None,
+            }))
+        }
+        ArenaActor::PiranModel => {
+            let legal_ucis = pos.legal_uci_moves();
+            let engine_eval = state
+                .engine
+                .analyze_position(EngineSearchRequest {
+                    fen: payload.fen.clone(),
+                    side_to_move,
+                    level: AnalysisLevel::Quick,
+                    multi_pv: 3,
+                })
+                .await
+                .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            let eval_before = engine_eval
+                .lines
+                .first()
+                .map(|l| l.white_evaluation)
+                .unwrap_or(WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(
+                    0,
+                )));
+
+            let mut best_choice: Option<(String, f64)> = None;
+            // Score candidate moves (engine top lines + sample of legal moves) using the trained ML model
+            let mut candidates: Vec<String> = engine_eval
+                .lines
+                .iter()
+                .map(|l| l.best_move_uci.clone())
+                .collect();
+            for uci in legal_ucis.into_iter().take(10) {
+                if !candidates.contains(&uci) {
+                    candidates.push(uci);
+                }
+            }
+
+            for cand_uci in candidates {
+                let mut probe = pos.clone();
+                let Ok(applied) = probe.play_uci(&cand_uci) else {
+                    continue;
+                };
+                let best_line = engine_eval.lines.first();
+                let best_uci = best_line
+                    .map(|l| l.best_move_uci.clone())
+                    .unwrap_or_else(|| cand_uci.clone());
+                let is_top = cand_uci == best_uci;
+                let cpl = if is_top { 0 } else { 35 };
+                let ep_loss = if is_top { 0.0 } else { 0.04 };
+
+                let synthetic_ply = AnalyzedPly {
+                    ply_index: 1,
+                    move_number: applied.fullmove_number,
+                    player_color: applied.player_color,
+                    fen_before: applied.fen_before,
+                    fen_after: applied.fen_after,
+                    actual_move_san: applied.san,
+                    actual_move_uci: cand_uci.clone(),
+                    best_move_uci: best_uci,
+                    evaluation_before: eval_before,
+                    evaluation_after: eval_before,
+                    centipawn_loss: cpl,
+                    expected_points_loss: ep_loss,
+                    search_depth: best_line.map(|l| l.depth).unwrap_or(10),
+                    nodes: best_line.map(|l| l.nodes).unwrap_or(0),
+                    principal_variation: best_line
+                        .map(|l| l.principal_variation.clone())
+                        .unwrap_or_default(),
+                    candidate_lines: engine_eval.lines.clone(),
+                };
+
+                let fv = extract_features(&synthetic_ply);
+                let probs = state.model.predict(&fv).await?;
+                let score = probs
+                    .distribution
+                    .get(&MoveClassification::Best)
+                    .copied()
+                    .unwrap_or(0.0)
+                    + probs
+                        .distribution
+                        .get(&MoveClassification::Brilliant)
+                        .copied()
+                        .unwrap_or(0.0)
+                    + probs
+                        .distribution
+                        .get(&MoveClassification::Great)
+                        .copied()
+                        .unwrap_or(0.0)
+                    + 0.5
+                        * probs
+                            .distribution
+                            .get(&MoveClassification::Excellent)
+                            .copied()
+                            .unwrap_or(0.0);
+
+                if best_choice
+                    .as_ref()
+                    .is_none_or(|(_, best_s)| score > *best_s)
+                {
+                    best_choice = Some((cand_uci, score));
+                }
+            }
+
+            let (chosen_uci, chosen_score) = best_choice
+                .ok_or_else(|| ApiError::Internal("no legal move scored".to_string()))?;
+            let applied = pos
+                .play_uci(&chosen_uci)
+                .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            Ok(Json(ArenaStepResponse {
+                move_uci: applied.uci,
+                move_san: applied.san,
+                fen_after: applied.fen_after,
+                white_evaluation: eval_before,
+                is_check: pos.is_check(),
+                is_checkmate: pos.is_checkmate(),
+                is_game_over: pos.is_game_over(),
+                model_score: Some(chosen_score),
+            }))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BotMoveHttpRequest {
+    pub fen: String,
+    pub target_elo: u16,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BotMoveHttpResponse {
+    pub move_uci: String,
+    pub move_san: String,
+    pub fen_after: String,
+    pub white_evaluation: WhiteEvaluation,
+    pub is_check: bool,
+    pub is_checkmate: bool,
+    pub is_game_over: bool,
+}
+
+async fn play_bot_move_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<BotMoveHttpRequest>,
+) -> Result<Json<BotMoveHttpResponse>, ApiError> {
+    let mut pos =
+        Position::from_fen(&payload.fen).map_err(|err| ApiError::BadRequest(err.to_string()))?;
+
+    if pos.is_game_over() {
+        return Err(ApiError::Conflict("game is already over".to_string()));
+    }
+
+    let side_to_move = pos.side_to_move();
+    let bot_res = state
+        .engine
+        .play_bot_move(BotMoveRequest {
+            fen: payload.fen,
+            side_to_move,
+            target_elo: payload.target_elo,
+        })
+        .await
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    let applied = pos
+        .play_uci(&bot_res.move_uci)
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    Ok(Json(BotMoveHttpResponse {
+        move_uci: applied.uci,
+        move_san: applied.san,
+        fen_after: applied.fen_after,
+        white_evaluation: bot_res.white_evaluation,
+        is_check: pos.is_check(),
+        is_checkmate: pos.is_checkmate(),
+        is_game_over: pos.is_game_over(),
+    }))
+}
+
 async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata> {
     Json(state.model.metadata().clone())
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminBenchmarkResponse {
+    pub active_model: ModelMetadata,
+    pub reference_engine: &'static str,
+    pub artifact_metadata: Option<serde_json::Value>,
+}
+
+async fn get_admin_benchmark(State(state): State<AppState>) -> Json<AdminBenchmarkResponse> {
+    let candidate_paths = [
+        "ml/artifacts/current/metadata.json",
+        "../ml/artifacts/current/metadata.json",
+    ];
+    let mut artifact_metadata = None;
+    for path in candidate_paths {
+        if let Ok(raw) = tokio::fs::read_to_string(path).await {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                artifact_metadata = Some(parsed);
+                break;
+            }
+        }
+    }
+
+    Json(AdminBenchmarkResponse {
+        active_model: state.model.metadata().clone(),
+        reference_engine: "Stockfish (UCI)",
+        artifact_metadata,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -720,5 +1004,65 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(missing_res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn bot_move_endpoint_returns_legal_move_and_eval() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/bot/move")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","target_elo":1000}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["move_uci"], "e2e4");
+        assert_eq!(json["move_san"], "e4");
+    }
+
+    #[tokio::test]
+    async fn admin_benchmark_endpoint_returns_model_info() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/benchmark")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn arena_step_endpoint_plays_for_piran_model_and_stockfish() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/arena/step")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","actor":"piran_model"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(json["model_score"].as_f64().is_some());
     }
 }

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { piranApi } from '../api/client';
 import { ChessBoardPanel } from '../components/ChessBoardPanel';
+import { CoachCard } from '../components/CoachCard';
 import { EngineAnalysisPanel } from '../components/EngineAnalysisPanel';
 import { EvaluationChart } from '../components/EvaluationChart';
 import { GameStatisticsPanel } from '../components/GameStatisticsPanel';
@@ -22,6 +23,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
   const queryClient = useQueryClient();
 
   const {
+    locale,
     activeGameId,
     activeJobId,
     selectedPlyIndex,
@@ -30,6 +32,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     explorationFen,
     pieceSet,
     boardTheme,
+    selectedCoachId,
     setActiveJobId,
     setSelectedPlyIndex,
     flipBoard,
@@ -37,6 +40,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     setExplorationFen,
     setPieceSet,
     setBoardTheme,
+    setSelectedCoachId,
   } = useReviewStore();
 
   const gameQuery = useQuery({
@@ -243,10 +247,20 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
           </div>
         </div>
 
-        {/* Right Column: Stats + Chart + Move List */}
+        {/* Right Column: Coach + Stats + Chart + Move List */}
         <div className="flex flex-col gap-4 lg:col-span-5">
           {report && (
             <>
+              <CoachCard
+                coachId={selectedCoachId}
+                ply={selectedClassifiedPly}
+                locale={locale}
+                whiteAccuracy={report.white_accuracy}
+                blackAccuracy={report.black_accuracy}
+                t={t}
+                onChangeCoach={setSelectedCoachId}
+              />
+
               <div className={mobileTab === 'stats' ? 'block' : 'hidden lg:block'}>
                 <GameStatisticsPanel
                   report={report}

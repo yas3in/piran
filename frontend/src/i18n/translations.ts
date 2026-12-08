@@ -5,7 +5,9 @@ export interface TranslationBundle {
   brandName: string;
   brandSubtitle: string;
   navDashboard: string;
+  navPlay: string;
   navReview: string;
+  navAdmin: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -63,6 +65,43 @@ export interface TranslationBundle {
   chessComPublicApiNote: string;
   pieceSetLabel: string;
   boardThemeLabel: string;
+  coachLabel: string;
+  playTitle: string;
+  playSubtitle: string;
+  playAsWhite: string;
+  playAsBlack: string;
+  newGame: string;
+  startMatch: string;
+  changeOpponent: string;
+  selectOpponentPrompt: string;
+  coachThinking: string;
+  analyzeInReview: string;
+  gameOverLabel: string;
+  checkAlert: string;
+  checkmateAlert: string;
+  whiteWins: string;
+  blackWins: string;
+  soundOn: string;
+  soundOff: string;
+  adminTitle: string;
+  adminSubtitle: string;
+  adminModelParams: string;
+  adminStockfishComparison: string;
+  adminPerClassMetrics: string;
+  adminConfusionMatrix: string;
+  adminEstimatedElo: string;
+  adminExactAgreement: string;
+  adminDatasetSize: string;
+  adminMacroF1: string;
+  arenaTitle: string;
+  arenaSubtitle: string;
+  arenaStart: string;
+  arenaPause: string;
+  arenaReset: string;
+  arenaPiranWhite: string;
+  arenaPiranBlack: string;
+  arenaPiranTurn: string;
+  arenaStockfishTurn: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -74,7 +113,9 @@ export const translations: Record<Locale, TranslationBundle> = {
     brandName: 'Piran',
     brandSubtitle: 'Chess Analysis',
     navDashboard: 'Dashboard',
+    navPlay: 'Play vs Coach',
     navReview: 'Game Review',
+    navAdmin: 'Admin & Benchmark',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -134,6 +175,46 @@ export const translations: Record<Locale, TranslationBundle> = {
       'Chess.com Public API provides game-level Accuracies for reviewed games; per-move ML training labels require authorized Game Review exports.',
     pieceSetLabel: 'Pieces',
     boardThemeLabel: 'Board',
+    coachLabel: 'Coach',
+    playTitle: 'Play vs Coaches & Bots',
+    playSubtitle:
+      'Pick a Coach by Elo rating, play a live game, and get real-time explanations after every move.',
+    playAsWhite: 'Play as White',
+    playAsBlack: 'Play as Black',
+    newGame: 'New Game',
+    startMatch: 'Start Match',
+    changeOpponent: 'Change Opponent',
+    selectOpponentPrompt: '1. Choose your opponent & color, then start the match',
+    coachThinking: 'Coach is thinking...',
+    analyzeInReview: 'Analyze in Game Review',
+    gameOverLabel: 'Game Over',
+    checkAlert: 'Check!',
+    checkmateAlert: 'Checkmate!',
+    whiteWins: 'White wins by checkmate',
+    blackWins: 'Black wins by checkmate',
+    soundOn: 'Sound On',
+    soundOff: 'Muted',
+    adminTitle: 'Admin · Model Benchmark & Stockfish Comparison',
+    adminSubtitle:
+      'Inspect ML model parameters, dataset balance, per-class F1 scores, and alignment with Stockfish.',
+    adminModelParams: 'Model Parameters & Dataset',
+    adminStockfishComparison: 'Stockfish Alignment',
+    adminPerClassMetrics: 'Per-Class Performance (vs Stockfish Ground Truth)',
+    adminConfusionMatrix: 'Confusion Matrix',
+    adminEstimatedElo: 'Estimated Review Elo',
+    adminExactAgreement: 'Stockfish Agreement',
+    adminDatasetSize: 'Dataset Samples',
+    adminMacroF1: 'Macro F1',
+    arenaTitle: 'Live Arena · Piran Model vs Stockfish (Max Level)',
+    arenaSubtitle:
+      'Watch your trained Piran ML model play live against full-strength Stockfish.',
+    arenaStart: 'Start Match',
+    arenaPause: 'Pause',
+    arenaReset: 'Reset',
+    arenaPiranWhite: 'Piran Model: White',
+    arenaPiranBlack: 'Piran Model: Black',
+    arenaPiranTurn: 'Piran Model is thinking...',
+    arenaStockfishTurn: 'Stockfish Max is thinking...',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -169,7 +250,9 @@ export const translations: Record<Locale, TranslationBundle> = {
     brandName: 'پیران',
     brandSubtitle: 'تحلیل شطرنج',
     navDashboard: 'داشبورد',
+    navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
+    navAdmin: 'ادمین و بنچمارک',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',
@@ -229,6 +312,46 @@ export const translations: Record<Locale, TranslationBundle> = {
       'API عمومی Chess.com دقت (Accuracy) بازی‌های ریویوشده را برمی‌گرداند؛ برچسب حرکت‌به‌حرکت برای آموزش مدل ML نیازمند خروجی مجاز Game Review است.',
     pieceSetLabel: 'مهره‌ها',
     boardThemeLabel: 'تم صفحه',
+    coachLabel: 'استاد',
+    playTitle: 'بازی زنده با استادها و ربات‌ها',
+    playSubtitle:
+      'یکی از استادها را بر اساس ریتینگ (Elo) انتخاب کنید، بازی کنید و بعد از هر حرکت توضیح همان استاد را ببینید.',
+    playAsWhite: 'بازی با سفید',
+    playAsBlack: 'بازی با سیاه',
+    newGame: 'بازی جدید',
+    startMatch: 'شروع بازی',
+    changeOpponent: 'تغییر حریف',
+    selectOpponentPrompt: '۱. حریف و رنگ مهره‌های خود را انتخاب کنید و سپس بازی را شروع کنید',
+    coachThinking: 'استاد در حال فکر کردن...',
+    analyzeInReview: 'تحلیل کامل در Game Review',
+    gameOverLabel: 'پایان بازی',
+    checkAlert: 'کیش!',
+    checkmateAlert: 'کیش و مات!',
+    whiteWins: 'سفید با کیش و مات برنده شد',
+    blackWins: 'سیاه با کیش و مات برنده شد',
+    soundOn: 'صدا روشن',
+    soundOff: 'بی‌صدا',
+    adminTitle: 'ادمین · بنچمارک مدل و مقایسه با Stockfish',
+    adminSubtitle:
+      'بررسی پارامترهای مدل ML، توزیع دیتاست، دقت هر کلاس و میزان نزدیکی به ارزیابی Stockfish.',
+    adminModelParams: 'پارامترهای مدل و دیتاست',
+    adminStockfishComparison: 'مقایسه با Stockfish',
+    adminPerClassMetrics: 'عملکرد در هر کلاس (در برابر مرجع Stockfish)',
+    adminConfusionMatrix: 'ماتریس سردرگمی (Confusion Matrix)',
+    adminEstimatedElo: 'تخمین ریتینگ (Elo)',
+    adminExactAgreement: 'تطابق با Stockfish',
+    adminDatasetSize: 'حجم دیتاست',
+    adminMacroF1: 'Macro F1',
+    arenaTitle: 'آرنای زنده · مدل پیران در برابر Stockfish (بالاترین سطح)',
+    arenaSubtitle:
+      'رقابت زنده مدل آموزش‌دیده پیران را در برابر قوی‌ترین سطح Stockfish تماشا کنید.',
+    arenaStart: 'شروع مسابقه',
+    arenaPause: 'توقف موقت',
+    arenaReset: 'شروع مجدد',
+    arenaPiranWhite: 'مدل پیران: سفید',
+    arenaPiranBlack: 'مدل پیران: سیاه',
+    arenaPiranTurn: 'مدل پیران در حال انتخاب حرکت...',
+    arenaStockfishTurn: 'Stockfish (بالاترین لول) در حال فکر کردن...',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

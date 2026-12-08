@@ -51,18 +51,18 @@ export function MoveListPanel({
       <button
         type="button"
         onClick={() => onSelectPly(ply.analysis.ply_index)}
-        className={`flex w-full items-center justify-between gap-1.5 rounded px-2 py-1 text-start text-xs transition-colors ${
+        className={`flex w-full items-center justify-between gap-1.5 rounded px-2.5 py-1.5 text-start text-sm transition-colors ${
           isActive
-            ? 'border-s-2 border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
-            : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+            ? 'border-s-2 border-[var(--accent)] bg-[var(--accent-soft)] font-bold text-[var(--text-primary)]'
+            : 'font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
         }`}
       >
-        <span className="font-mono" dir="ltr">
+        <span className="font-mono font-bold" dir="ltr">
           {ply.analysis.actual_move_san}
         </span>
         <span
           title={label}
-          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${visual.badgeClass}`}
+          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-bold ${visual.badgeClass}`}
         >
           <span>{visual.symbol}</span>
         </span>
@@ -93,7 +93,7 @@ export function MoveListPanel({
             key={row.moveNumber}
             className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1 border-b border-[var(--border-hairline)]/40 py-0.5 last:border-b-0"
           >
-            <span className="tabular-nums px-1.5 text-end font-mono text-[11px] text-[var(--text-muted)]">
+            <span className="tabular-nums px-1.5 text-end font-mono text-xs font-semibold text-[var(--text-muted)]">
               {row.moveNumber}.
             </span>
             {renderCell(row.white)}
