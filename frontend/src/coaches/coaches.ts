@@ -8,7 +8,8 @@ export type CoachId =
   | 'matin-khan'
   | 'soozi'
   | 'soozi-jr'
-  | 'mab-cr';
+  | 'mab-cr'
+  | 'moji';
 
 export interface CoachProfile {
   id: CoachId;
@@ -56,6 +57,19 @@ export const COACHES: CoachProfile[] = [
     title: {
       en: 'Opening & Theory Coach',
       fa: 'مربی گشایش و تئوری',
+    },
+  },
+  {
+    id: 'moji',
+    elo: 1350,
+    avatar: '/coaches/moji.jpg',
+    name: {
+      en: 'Moji',
+      fa: 'استاد موجی',
+    },
+    title: {
+      en: 'Creative & Dynamic Coach',
+      fa: 'مربی خلاق و پویا',
     },
   },
   {
@@ -131,6 +145,9 @@ export function generateCoachCommentary(
       if (coachId === 'mab-cr') {
         return `سلام! من ماب سی ار هستم. بیایید ببینیم چطور دفاع کردی و کجا می‌شد ضدحمله زد.${accNote}`;
       }
+      if (coachId === 'moji') {
+        return `سلام! من موجی هستم. بیایید ایده‌های خلاقانه و پویایی مهره‌ها را بررسی کنیم!${accNote}`;
+      }
       return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
@@ -151,6 +168,9 @@ export function generateCoachCommentary(
     }
     if (coachId === 'mab-cr') {
       return `Hey! I'm Mab CR. Let's inspect your defensive resources and counterattacking chances.${accNote}`;
+    }
+    if (coachId === 'moji') {
+      return `Hey! I'm Coach Moji. Let's look at the creative ideas and dynamic piece play!${accNote}`;
     }
     return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
