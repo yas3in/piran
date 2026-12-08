@@ -71,6 +71,18 @@ impl HybridClassifier {
     }
 }
 
+fn severity_rank(cls: MoveClassification) -> Option<i8> {
+    match cls {
+        MoveClassification::Best => Some(0),
+        MoveClassification::Excellent => Some(1),
+        MoveClassification::Good => Some(2),
+        MoveClassification::Inaccuracy => Some(3),
+        MoveClassification::Mistake => Some(4),
+        MoveClassification::Blunder => Some(5),
+        MoveClassification::Brilliant | MoveClassification::Great | MoveClassification::Miss => None,
+    }
+}
+
 fn finalize_classification(
     features: &FeatureVector,
     probs: crate::ml_client::ClassProbabilities,
@@ -85,24 +97,62 @@ fn finalize_classification(
         source: ReasonSource::Rule,
     }];
 
-    // Deterministic guardrails always anchor the final decision; ML prediction is
-    // recorded and boosts confidence when both agree.
-    let confidence = if ml_prediction == rule_class {
+    // Tactical highlight classes (Brilliant, Great, Miss) come from the trained ML model
+    // gated by deterministic expected-points guardrails.
+    let ml_allowed = match ml_prediction {
+        MoveClassification::Brilliant => {
+            ml_confidence >= 0.45 && (features.is_best_move || features.expected_points_loss <= 0.03)
+        }
+        MoveClassification::Great => {
+            ml_confidence >= 0.45 && (features.is_best_move || features.expected_points_loss <= 0.025)
+        }
+        MoveClassification::Miss => {
+            ml_confidence >= 0.45 && !features.is_best_move && features.expected_points_loss >= 0.08
+        }
+        _ => {
+            if features.is_best_move {
+                ml_prediction == MoveClassification::Best
+            } else if features.expected_points_loss >= 0.20 {
+                ml_prediction == MoveClassification::Blunder
+            } else if ml_confidence >= 0.55 {
+                match (severity_rank(ml_prediction), severity_rank(rule_class)) {
+                    (Some(a), Some(b)) => (a - b).abs() <= 1,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
+    };
+
+    let (final_class, confidence) = if ml_prediction == rule_class {
         reasons.push(ClassificationReason {
             code: "ml_model_agrees".to_string(),
             source: ReasonSource::Model,
         });
-        ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0)
+        (
+            rule_class,
+            ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0),
+        )
+    } else if ml_allowed {
+        reasons.push(ClassificationReason {
+            code: "ml_model_accepted_within_guardrails".to_string(),
+            source: ReasonSource::Model,
+        });
+        (
+            ml_prediction,
+            ((ml_confidence + 0.85) / 2.0).clamp(0.55, 0.98),
+        )
     } else {
         reasons.push(ClassificationReason {
             code: "ml_model_advisory_overridden_by_engine_rule".to_string(),
             source: ReasonSource::Model,
         });
-        0.75
+        (rule_class, 0.75)
     };
 
     ClassificationResult {
-        classification: rule_class,
+        classification: final_class,
         confidence,
         ml_prediction,
         ml_confidence,
@@ -183,5 +233,28 @@ mod tests {
             .reasons
             .iter()
             .any(|r| r.code == "ml_model_advisory_overridden_by_engine_rule"));
+    }
+
+    #[tokio::test]
+    async fn accepts_tactical_ml_highlights_within_guardrails() {
+        let brilliant_model = Arc::new(FixedMockModel::new(MoveClassification::Brilliant, 0.75));
+        let classifier = HybridClassifier::new(brilliant_model);
+        let res = classifier
+            .classify(&sample_features(0, 0.0, true))
+            .await
+            .unwrap();
+        assert_eq!(res.classification, MoveClassification::Brilliant);
+        assert!(res
+            .reasons
+            .iter()
+            .any(|r| r.code == "ml_model_accepted_within_guardrails"));
+
+        let miss_model = Arc::new(FixedMockModel::new(MoveClassification::Miss, 0.80));
+        let miss_cls = HybridClassifier::new(miss_model);
+        let miss_res = miss_cls
+            .classify(&sample_features(140, 0.14, false))
+            .await
+            .unwrap();
+        assert_eq!(miss_res.classification, MoveClassification::Miss);
     }
 }
