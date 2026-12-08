@@ -106,6 +106,7 @@ export function ChessBoardPanel({
   onChangeBoardTheme,
 }: ChessBoardPanelProps) {
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [localMoveUci, setLocalMoveUci] = useState<string | null>(null);
   const { soundEnabled, toggleSound } = useReviewStore();
   const prevFenRef = useRef<string>(fen);
 
@@ -173,8 +174,15 @@ export function ChessBoardPanel({
   const orderedRanks = orientation === 'white' ? RANKS : [...RANKS].reverse();
   const orderedFiles = orientation === 'white' ? FILES : [...FILES].reverse();
 
-  const lastFrom = lastMoveUci && lastMoveUci.length >= 4 ? lastMoveUci.slice(0, 2) : null;
-  const lastTo = lastMoveUci && lastMoveUci.length >= 4 ? lastMoveUci.slice(2, 4) : null;
+  const effectiveLastMoveUci = lastMoveUci ?? (isExploring ? localMoveUci : null);
+  const lastFrom =
+    effectiveLastMoveUci && effectiveLastMoveUci.length >= 4
+      ? effectiveLastMoveUci.slice(0, 2)
+      : null;
+  const lastTo =
+    effectiveLastMoveUci && effectiveLastMoveUci.length >= 4
+      ? effectiveLastMoveUci.slice(2, 4)
+      : null;
 
   const bestArrow = useMemo(() => {
     if (
@@ -212,7 +220,8 @@ export function ChessBoardPanel({
     if (selectedSquare && legalTargets.has(sq)) {
       try {
         const nextChess = new Chess(chess.fen());
-        nextChess.move({ from: selectedSquare, to: sq, promotion: 'q' });
+        const moved = nextChess.move({ from: selectedSquare, to: sq, promotion: 'q' });
+        setLocalMoveUci(`${moved.from}${moved.to}${moved.promotion ?? ''}`);
         setSelectedSquare(null);
         onExploreMove(nextChess.fen());
         return;
@@ -256,7 +265,8 @@ export function ChessBoardPanel({
                 const sq = `${file}${rank}` as Square;
                 const isLight = (rIdx + fIdx) % 2 === 0;
                 const piece = chess.get(sq);
-                const isLast = sq === lastFrom || sq === lastTo;
+                const isLastFrom = sq === lastFrom;
+                const isLastTo = sq === lastTo;
                 const isSelected = sq === selectedSquare;
                 const isLegalTarget = legalTargets.has(sq);
 
@@ -276,9 +286,16 @@ export function ChessBoardPanel({
                     style={{ backgroundColor: squareBg }}
                     className="relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
                   >
-                    {/* Last move gold highlight */}
-                    {isLast && !isSelected && (
-                      <span className="pointer-events-none absolute inset-0 bg-[#ffd24d]/45 transition-opacity duration-150" />
+                    {/* Last move gold/yellow highlight: softer on origin square, stronger on destination */}
+                    {(isLastFrom || isLastTo) && !isSelected && (
+                      <span
+                        className="pointer-events-none absolute inset-0 transition-opacity duration-150"
+                        style={{
+                          backgroundColor: isLastTo
+                            ? 'rgba(250, 204, 21, 0.62)'
+                            : 'rgba(250, 204, 21, 0.42)',
+                        }}
+                      />
                     )}
 
                     {/* Check / Checkmate crimson king glow */}
