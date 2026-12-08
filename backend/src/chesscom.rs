@@ -60,6 +60,7 @@ pub trait ChessComClient: Send + Sync {
         &self,
         username: &str,
         max_games: usize,
+        reviewed_only: bool,
     ) -> Result<ChessComPlayerGames, ChessComError>;
 }
 
@@ -134,6 +135,7 @@ impl ChessComClient for LiveChessComClient {
         &self,
         username: &str,
         max_games: usize,
+        reviewed_only: bool,
     ) -> Result<ChessComPlayerGames, ChessComError> {
         let clean_user = validate_username(username)?;
         let profile_url = format!("https://api.chess.com/pub/player/{clean_user}");
@@ -179,8 +181,9 @@ impl ChessComClient for LiveChessComClient {
             .await
             .map_err(|e| ChessComError::Upstream(e.to_string()))?;
 
+        let max_archives = if reviewed_only { 12 } else { 3 };
         let mut collected = Vec::new();
-        for archive_url in raw_archives.archives.iter().rev().take(3) {
+        for archive_url in raw_archives.archives.iter().rev().take(max_archives) {
             let month_res = self
                 .http
                 .get(archive_url)
@@ -199,10 +202,13 @@ impl ChessComClient for LiveChessComClient {
                 if g.rules.as_deref() != Some("chess") {
                     continue;
                 }
+                let has_review = g.accuracies.is_some();
+                if reviewed_only && !has_review {
+                    continue;
+                }
                 let Some(pgn) = g.pgn.filter(|p| !p.trim().is_empty()) else {
                     continue;
                 };
-                let has_review = g.accuracies.is_some();
                 collected.push(ChessComGameItem {
                     url: g.url,
                     time_class: g.time_class.unwrap_or_else(|| "rapid".to_string()),
@@ -251,12 +257,82 @@ impl ChessComClient for FakeChessComClient {
     async fn fetch_player_games(
         &self,
         username: &str,
-        _max_games: usize,
+        max_games: usize,
+        reviewed_only: bool,
     ) -> Result<ChessComPlayerGames, ChessComError> {
         let clean = validate_username(username)?;
         if clean == "missinguser" {
             return Err(ChessComError::PlayerNotFound(clean));
         }
+        let mut games = vec![
+            ChessComGameItem {
+                url: "https://www.chess.com/game/live/1".to_string(),
+                time_class: "rapid".to_string(),
+                time_control: "600".to_string(),
+                end_time: 1_700_000_000,
+                white: ChessComPlayerSide {
+                    username: clean.clone(),
+                    rating: 2100,
+                    result: "win".to_string(),
+                },
+                black: ChessComPlayerSide {
+                    username: "opponent1".to_string(),
+                    rating: 2050,
+                    result: "resigned".to_string(),
+                },
+                accuracies: Some(ChessComAccuracies {
+                    white: 91.2,
+                    black: 78.4,
+                }),
+                has_chesscom_review: true,
+                pgn: "[White \"test\"]\n[Black \"opponent1\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0".to_string(),
+            },
+            ChessComGameItem {
+                url: "https://www.chess.com/game/live/2".to_string(),
+                time_class: "blitz".to_string(),
+                time_control: "180".to_string(),
+                end_time: 1_699_999_000,
+                white: ChessComPlayerSide {
+                    username: "opponent2".to_string(),
+                    rating: 2010,
+                    result: "win".to_string(),
+                },
+                black: ChessComPlayerSide {
+                    username: clean.clone(),
+                    rating: 2100,
+                    result: "checkmated".to_string(),
+                },
+                accuracies: None,
+                has_chesscom_review: false,
+                pgn: "[White \"opponent2\"]\n[Black \"test\"]\n[Result \"1-0\"]\n\n1. d4 d5 1-0".to_string(),
+            },
+            ChessComGameItem {
+                url: "https://www.chess.com/game/live/3".to_string(),
+                time_class: "rapid".to_string(),
+                time_control: "600".to_string(),
+                end_time: 1_699_998_000,
+                white: ChessComPlayerSide {
+                    username: clean.clone(),
+                    rating: 2105,
+                    result: "win".to_string(),
+                },
+                black: ChessComPlayerSide {
+                    username: "opponent3".to_string(),
+                    rating: 2070,
+                    result: "resigned".to_string(),
+                },
+                accuracies: Some(ChessComAccuracies {
+                    white: 94.0,
+                    black: 82.1,
+                }),
+                has_chesscom_review: true,
+                pgn: "[White \"test\"]\n[Black \"opponent3\"]\n[Result \"1-0\"]\n\n1. c4 e5 2. Nc3 Nf6 1-0".to_string(),
+            },
+        ];
+        if reviewed_only {
+            games.retain(|g| g.has_chesscom_review);
+        }
+        games.truncate(max_games);
         Ok(ChessComPlayerGames {
             profile: ChessComPlayerProfile {
                 username: clean.clone(),
@@ -264,49 +340,7 @@ impl ChessComClient for FakeChessComClient {
                 title: Some("GM".to_string()),
                 url: format!("https://www.chess.com/member/{clean}"),
             },
-            games: vec![
-                ChessComGameItem {
-                    url: "https://www.chess.com/game/live/1".to_string(),
-                    time_class: "rapid".to_string(),
-                    time_control: "600".to_string(),
-                    end_time: 1_700_000_000,
-                    white: ChessComPlayerSide {
-                        username: clean.clone(),
-                        rating: 2100,
-                        result: "win".to_string(),
-                    },
-                    black: ChessComPlayerSide {
-                        username: "opponent1".to_string(),
-                        rating: 2050,
-                        result: "resigned".to_string(),
-                    },
-                    accuracies: Some(ChessComAccuracies {
-                        white: 91.2,
-                        black: 78.4,
-                    }),
-                    has_chesscom_review: true,
-                    pgn: "[White \"test\"]\n[Black \"opponent1\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0".to_string(),
-                },
-                ChessComGameItem {
-                    url: "https://www.chess.com/game/live/2".to_string(),
-                    time_class: "blitz".to_string(),
-                    time_control: "180".to_string(),
-                    end_time: 1_699_999_000,
-                    white: ChessComPlayerSide {
-                        username: "opponent2".to_string(),
-                        rating: 2010,
-                        result: "win".to_string(),
-                    },
-                    black: ChessComPlayerSide {
-                        username: clean,
-                        rating: 2100,
-                        result: "checkmated".to_string(),
-                    },
-                    accuracies: None,
-                    has_chesscom_review: false,
-                    pgn: "[White \"opponent2\"]\n[Black \"test\"]\n[Result \"1-0\"]\n\n1. d4 d5 1-0".to_string(),
-                },
-            ],
+            games,
         })
     }
 }

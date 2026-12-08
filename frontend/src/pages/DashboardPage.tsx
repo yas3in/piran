@@ -213,7 +213,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                 {t.chessComNoGames}
               </p>
             ) : (
-              <div className="max-h-64 divide-y divide-[var(--border-hairline)]/60 overflow-y-auto rounded-md border border-[var(--border-hairline)]">
+              <div className="max-h-96 divide-y divide-[var(--border-hairline)]/60 overflow-y-auto rounded-md border border-[var(--border-hairline)]">
                 {chessComResult.games.map((g) => (
                   <div
                     key={g.url}

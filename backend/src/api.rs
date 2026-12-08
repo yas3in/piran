@@ -777,6 +777,7 @@ async fn get_admin_benchmark(State(state): State<AppState>) -> Json<AdminBenchma
 struct ChessComGamesQuery {
     #[serde(default)]
     reviewed_only: bool,
+    limit: Option<usize>,
 }
 
 async fn fetch_chesscom_player_games(
@@ -784,10 +785,11 @@ async fn fetch_chesscom_player_games(
     Path(username): Path<String>,
     Query(query): Query<ChessComGamesQuery>,
 ) -> Result<Json<ChessComPlayerGames>, ApiError> {
-    let mut data = state.chesscom.fetch_player_games(&username, 30).await?;
-    if query.reviewed_only {
-        data.games.retain(|g| g.has_chesscom_review);
-    }
+    let max_games = query.limit.unwrap_or(50).clamp(1, 100);
+    let data = state
+        .chesscom
+        .fetch_player_games(&username, max_games, query.reviewed_only)
+        .await?;
     Ok(Json(data))
 }
 
@@ -983,13 +985,13 @@ mod tests {
         assert_eq!(all_res.status(), StatusCode::OK);
         let all_bytes = to_bytes(all_res.into_body(), 1024 * 64).await.unwrap();
         let all_json: serde_json::Value = serde_json::from_slice(&all_bytes).unwrap();
-        assert_eq!(all_json["games"].as_array().unwrap().len(), 2);
+        assert_eq!(all_json["games"].as_array().unwrap().len(), 3);
 
         let rev_res = app
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri("/api/v1/chesscom/players/hikaru/games?reviewed_only=true")
+                    .uri("/api/v1/chesscom/players/hikaru/games?reviewed_only=true&limit=2")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -998,8 +1000,9 @@ mod tests {
         assert_eq!(rev_res.status(), StatusCode::OK);
         let rev_bytes = to_bytes(rev_res.into_body(), 1024 * 64).await.unwrap();
         let rev_json: serde_json::Value = serde_json::from_slice(&rev_bytes).unwrap();
-        assert_eq!(rev_json["games"].as_array().unwrap().len(), 1);
+        assert_eq!(rev_json["games"].as_array().unwrap().len(), 2);
         assert_eq!(rev_json["games"][0]["has_chesscom_review"], true);
+        assert_eq!(rev_json["games"][1]["has_chesscom_review"], true);
 
         let missing_res = app
             .oneshot(
