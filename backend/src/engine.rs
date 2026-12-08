@@ -325,8 +325,11 @@ impl StockfishUciAdapter {
             .ok_or_else(|| EngineError::Protocol("missing child stdout".to_string()))?;
         let mut reader = BufReader::new(stdout).lines();
 
-        let elo = request.target_elo.clamp(500, 3000);
-        let setup_options = if elo < 1320 {
+        let elo = request.target_elo.clamp(500, 3200);
+        let setup_options = if elo >= 3000 {
+            "setoption name Threads value 2\nsetoption name UCI_LimitStrength value false\nisready\n"
+                .to_string()
+        } else if elo < 1320 {
             let skill = ((elo - 500) / 90).min(9);
             format!(
                 "setoption name Threads value 1\nsetoption name Skill Level value {skill}\nisready\n"
@@ -336,7 +339,13 @@ impl StockfishUciAdapter {
                 "setoption name Threads value 1\nsetoption name UCI_LimitStrength value true\nsetoption name UCI_Elo value {elo}\nisready\n"
             )
         };
-        let movetime_ms = if elo < 1320 { 100 } else { 220 };
+        let movetime_ms = if elo >= 3000 {
+            350
+        } else if elo < 1320 {
+            100
+        } else {
+            220
+        };
 
         let search_fut = async {
             writer.write_all(b"uci\n").await?;

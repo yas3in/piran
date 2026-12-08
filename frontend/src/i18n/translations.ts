@@ -93,6 +93,15 @@ export interface TranslationBundle {
   adminExactAgreement: string;
   adminDatasetSize: string;
   adminMacroF1: string;
+  arenaTitle: string;
+  arenaSubtitle: string;
+  arenaStart: string;
+  arenaPause: string;
+  arenaReset: string;
+  arenaPiranWhite: string;
+  arenaPiranBlack: string;
+  arenaPiranTurn: string;
+  arenaStockfishTurn: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -196,6 +205,16 @@ export const translations: Record<Locale, TranslationBundle> = {
     adminExactAgreement: 'Stockfish Agreement',
     adminDatasetSize: 'Dataset Samples',
     adminMacroF1: 'Macro F1',
+    arenaTitle: 'Live Arena · Piran Model vs Stockfish (Max Level)',
+    arenaSubtitle:
+      'Watch your trained Piran ML model play live against full-strength Stockfish.',
+    arenaStart: 'Start Match',
+    arenaPause: 'Pause',
+    arenaReset: 'Reset',
+    arenaPiranWhite: 'Piran Model: White',
+    arenaPiranBlack: 'Piran Model: Black',
+    arenaPiranTurn: 'Piran Model is thinking...',
+    arenaStockfishTurn: 'Stockfish Max is thinking...',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -323,6 +342,16 @@ export const translations: Record<Locale, TranslationBundle> = {
     adminExactAgreement: 'تطابق با Stockfish',
     adminDatasetSize: 'حجم دیتاست',
     adminMacroF1: 'Macro F1',
+    arenaTitle: 'آرنای زنده · مدل پیران در برابر Stockfish (بالاترین سطح)',
+    arenaSubtitle:
+      'رقابت زنده مدل آموزش‌دیده پیران را در برابر قوی‌ترین سطح Stockfish تماشا کنید.',
+    arenaStart: 'شروع مسابقه',
+    arenaPause: 'توقف موقت',
+    arenaReset: 'شروع مجدد',
+    arenaPiranWhite: 'مدل پیران: سفید',
+    arenaPiranBlack: 'مدل پیران: سیاه',
+    arenaPiranTurn: 'مدل پیران در حال انتخاب حرکت...',
+    arenaStockfishTurn: 'Stockfish (بالاترین لول) در حال فکر کردن...',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

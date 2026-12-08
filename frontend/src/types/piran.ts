@@ -253,3 +253,16 @@ export interface AdminBenchmarkResponse {
   reference_engine: string;
   artifact_metadata: ArtifactMetadata | null;
 }
+
+export type ArenaActor = 'piran_model' | 'stockfish_max';
+
+export interface ArenaStepResponse {
+  move_uci: string;
+  move_san: string;
+  fen_after: string;
+  white_evaluation: WhiteEvaluation;
+  is_check: boolean;
+  is_checkmate: boolean;
+  is_game_over: boolean;
+  model_score: number | null;
+}

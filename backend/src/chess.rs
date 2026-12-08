@@ -116,6 +116,14 @@ impl Position {
         self.inner.is_game_over()
     }
 
+    pub fn legal_uci_moves(&self) -> Vec<String> {
+        self.inner
+            .legal_moves()
+            .into_iter()
+            .map(|mv| mv.to_uci(CastlingMode::Standard).to_string())
+            .collect()
+    }
+
     /// Validates and applies a SAN move, returning the resulting `AppliedMove` details.
     pub fn play_san(&mut self, san_str: &str) -> Result<AppliedMove, ChessError> {
         let san_plus: SanPlus = san_str.parse().map_err(|err| ChessError::IllegalMove {
