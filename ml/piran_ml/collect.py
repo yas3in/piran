@@ -1,19 +1,26 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import io
+import json
 import math
 import shutil
+import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import chess
 import chess.engine
 import chess.pgn
 import httpx
 
-from .dataset import label_distribution, load_jsonl, save_jsonl
+from .dataset import deduplicate_samples, label_distribution, load_jsonl, save_jsonl
 from .schema import DatasetSample, FeatureVector, MoveClass, PositionPhase
+
+CHESSCOM_HEADERS = {"User-Agent": "PiranChessMLCollector/0.1 (contact: piran-app)"}
+DEFAULT_LEADERBOARD_CATEGORIES: tuple[str, ...] = ("live_rapid",)
 
 PIECE_VALUES: dict[chess.PieceType, int] = {
     chess.PAWN: 1,
@@ -154,25 +161,106 @@ def classify_distilled_move(
     return "blunder"
 
 
+def _get_json_with_retry(
+    client: httpx.Client,
+    url: str,
+    max_retries: int = 3,
+) -> dict[str, Any] | None:
+    for attempt in range(max_retries):
+        resp = client.get(url)
+        if resp.status_code == 200:
+            return resp.json()
+        if resp.status_code == 404:
+            return None
+        if resp.status_code in (429, 500, 502, 503, 504) and attempt + 1 < max_retries:
+            time.sleep(1.5 * (2**attempt))
+            continue
+        resp.raise_for_status()
+    return None
+
+
+def fetch_chesscom_leaderboard_usernames(
+    categories: list[str] | tuple[str, ...] = DEFAULT_LEADERBOARD_CATEGORIES,
+    limit: int | None = None,
+    exclude_usernames: set[str] | None = None,
+) -> list[str]:
+    """Fetches unique Chess.com usernames ordered by leaderboard rank."""
+    excluded = {u.strip().lower() for u in (exclude_usernames or set()) if u.strip()}
+    seen: set[str] = set()
+    ordered: list[str] = []
+
+    with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as client:
+        data = _get_json_with_retry(client, "https://api.chess.com/pub/leaderboards")
+        if not data:
+            return []
+
+        for category in categories:
+            entries = data.get(category, [])
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                username = str(entry.get("username", "")).strip()
+                norm = username.lower()
+                if not norm or norm in excluded or norm in seen:
+                    continue
+                seen.add(norm)
+                ordered.append(username)
+                if limit is not None and len(ordered) >= limit:
+                    return ordered
+    return ordered
+
+
+def load_trained_players(manifest_path: str | Path) -> dict[str, dict[str, Any]]:
+    path = Path(manifest_path)
+    if not path.exists():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, list):
+        return {str(u).strip().lower(): {"username": str(u)} for u in raw if str(u).strip()}
+    if isinstance(raw, dict):
+        return {
+            str(k).strip().lower(): (v if isinstance(v, dict) else {"username": str(k)})
+            for k, v in raw.items()
+            if str(k).strip()
+        }
+    return {}
+
+
+def save_trained_players(manifest_path: str | Path, players: dict[str, dict[str, Any]]) -> None:
+    path = Path(manifest_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ordered = dict(sorted(players.items()))
+    path.write_text(json.dumps(ordered, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def fetch_chesscom_pgns(
     username: str,
     max_games: int = 20,
     reviewed_only: bool = False,
+    existing_game_ids: set[str] | None = None,
+    max_archives: int | None = 12,
 ) -> list[tuple[str, str]]:
     clean = username.strip().lower()
-    headers = {"User-Agent": "PiranChessMLCollector/0.1 (contact: piran-app)"}
+    known_ids = existing_game_ids or set()
     results: list[tuple[str, str]] = []
+    batch_ids: set[str] = set()
 
-    with httpx.Client(headers=headers, timeout=20.0, trust_env=False) as client:
-        arch_res = client.get(f"https://api.chess.com/pub/player/{clean}/games/archives")
-        arch_res.raise_for_status()
-        archives: list[str] = arch_res.json().get("archives", [])
+    with httpx.Client(headers=CHESSCOM_HEADERS, timeout=20.0, trust_env=False) as client:
+        arch_data = _get_json_with_retry(
+            client, f"https://api.chess.com/pub/player/{clean}/games/archives"
+        )
+        if not arch_data:
+            return results
+        archives: list[str] = arch_data.get("archives", [])
+        target_archives = list(reversed(archives))
+        if max_archives is not None and max_archives > 0:
+            target_archives = target_archives[:max_archives]
 
-        for arch_url in reversed(archives[-3:]):
-            month_res = client.get(arch_url)
-            if month_res.status_code != 200:
+        for arch_url in target_archives:
+            month_data = _get_json_with_retry(client, arch_url)
+            if not month_data:
                 continue
-            for game in reversed(month_res.json().get("games", [])):
+            for game in reversed(month_data.get("games", [])):
                 if game.get("rules") != "chess":
                     continue
                 if reviewed_only and game.get("accuracies") is None:
@@ -180,10 +268,15 @@ def fetch_chesscom_pgns(
                 pgn_text = game.get("pgn")
                 url = game.get("url", f"{clean}_{len(results)}")
                 if pgn_text and pgn_text.strip():
-                    game_id = url.rstrip("/").split("/")[-1]
-                    results.append((f"chesscom_{game_id}", pgn_text))
+                    raw_id = url.rstrip("/").split("/")[-1]
+                    gid = f"chesscom_{raw_id}"
+                    if gid in known_ids or gid in batch_ids:
+                        continue
+                    batch_ids.add(gid)
+                    results.append((gid, pgn_text))
                     if len(results) >= max_games:
                         return results
+            time.sleep(0.05)
     return results
 
 
@@ -316,40 +409,179 @@ def label_pgn_with_stockfish(
     return samples
 
 
+def _label_game_batch(
+    args: tuple[str, int, list[tuple[str, str]]],
+) -> list[DatasetSample]:
+    sf_path, depth, batch = args
+    batch_samples: list[DatasetSample] = []
+    with chess.engine.SimpleEngine.popen_uci(sf_path) as engine:
+        for gid, pgn_text in batch:
+            batch_samples.extend(label_pgn_with_stockfish(gid, pgn_text, engine, depth=depth))
+    return batch_samples
+
+
+def label_games_parallel(
+    games: list[tuple[str, str]],
+    sf_path: str,
+    depth: int,
+    workers: int = 1,
+) -> list[DatasetSample]:
+    if not games:
+        return []
+    effective_workers = max(1, min(workers, len(games)))
+    if effective_workers == 1:
+        samples: list[DatasetSample] = []
+        with chess.engine.SimpleEngine.popen_uci(sf_path) as engine:
+            for idx, (gid, pgn_text) in enumerate(games, start=1):
+                print(f"[{idx}/{len(games)}] Labeling {gid}...")
+                samples.extend(label_pgn_with_stockfish(gid, pgn_text, engine, depth=depth))
+        return samples
+
+    chunks: list[list[tuple[str, str]]] = [[] for _ in range(effective_workers)]
+    for i, item in enumerate(games):
+        chunks[i % effective_workers].append(item)
+
+    samples = []
+    with concurrent.futures.ProcessPoolExecutor(max_workers=effective_workers) as pool:
+        for batch_samples in pool.map(
+            _label_game_batch, [(sf_path, depth, chunk) for chunk in chunks if chunk]
+        ):
+            samples.extend(batch_samples)
+    return samples
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Collect Chess.com games and auto-label moves using Stockfish distillation"
     )
-    parser.add_argument("--username", required=True, help="Chess.com username to fetch games for")
-    parser.add_argument("--max-games", type=int, default=15, help="Max games to fetch and label")
+    parser.add_argument(
+        "--username",
+        nargs="*",
+        default=[],
+        help="Chess.com username(s) to fetch games for",
+    )
+    parser.add_argument(
+        "--leaderboard",
+        nargs="*",
+        default=None,
+        help="Chess.com leaderboard categories (e.g. live_rapid live_blitz)",
+    )
+    parser.add_argument(
+        "--max-players",
+        type=int,
+        default=30,
+        help="Max new leaderboard players with games to process",
+    )
+    parser.add_argument("--max-games", type=int, default=15, help="Max new games per player")
+    parser.add_argument(
+        "--max-archives",
+        type=int,
+        default=12,
+        help="Max recent monthly archives to scan per player (0 for all archives)",
+    )
     parser.add_argument("--depth", type=int, default=12, help="Stockfish search depth per position")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel Stockfish worker count")
     parser.add_argument("--reviewed-only", action="store_true", help="Only fetch Chess.com reviewed games")
+    parser.add_argument(
+        "--skip-trained-players",
+        action="store_true",
+        default=True,
+        help="Skip players already recorded in the trained-players manifest",
+    )
+    parser.add_argument(
+        "--retrain-players",
+        action="store_true",
+        help="Allow re-processing players already recorded in the manifest (still skips duplicate game_ids)",
+    )
+    parser.add_argument(
+        "--players-manifest",
+        default=None,
+        help="Path to trained players manifest JSON (defaults to trained_players.json beside --out)",
+    )
     parser.add_argument("--stockfish", default=None, help="Path to Stockfish binary")
     parser.add_argument("--out", default="data/labeled_games.jsonl", help="Output JSONL dataset path")
     args = parser.parse_args()
 
     sf_path = find_stockfish_binary(args.stockfish)
-    games = fetch_chesscom_pgns(
-        args.username,
-        max_games=args.max_games,
-        reviewed_only=args.reviewed_only,
-    )
-    if not games:
-        print(f"No games found for `{args.username}`.")
-        return
-
     out_path = Path(args.out)
+    manifest_path = (
+        Path(args.players_manifest)
+        if args.players_manifest
+        else out_path.parent / "trained_players.json"
+    )
+    trained_players = load_trained_players(manifest_path)
     existing = load_jsonl(out_path) if out_path.exists() else []
+    existing_game_ids = {s.game_id for s in existing}
     collected: list[DatasetSample] = list(existing)
 
-    with chess.engine.SimpleEngine.popen_uci(sf_path) as engine:
-        for idx, (gid, pgn_text) in enumerate(games, start=1):
-            print(f"[{idx}/{len(games)}] Labeling {gid}...")
-            collected.extend(
-                label_pgn_with_stockfish(gid, pgn_text, engine, depth=args.depth)
-            )
+    skip_players = args.skip_trained_players and not args.retrain_players
+    max_archives = None if args.max_archives == 0 else args.max_archives
 
-    save_jsonl(collected, out_path)
+    target_usernames: list[str] = list(args.username or [])
+    if args.leaderboard is not None:
+        categories = args.leaderboard if args.leaderboard else list(DEFAULT_LEADERBOARD_CATEGORIES)
+        lb_users = fetch_chesscom_leaderboard_usernames(
+            categories=categories,
+            limit=None,
+            exclude_usernames=set(trained_players.keys()) if skip_players else None,
+        )
+        print(
+            f"Fetched {len(lb_users)} candidate player(s) from Chess.com leaderboard {categories} "
+            f"(skipped {len(trained_players)} trained players)."
+        )
+        target_usernames.extend(lb_users)
+
+    if not target_usernames:
+        print("No target usernames provided or remaining after filtering already-trained players.")
+        return
+
+    processed_with_games = 0
+    for raw_user in target_usernames:
+        norm_user = raw_user.strip().lower()
+        if not norm_user:
+            continue
+        if skip_players and norm_user in trained_players:
+            print(f"Skipping already-trained player '{raw_user}'.")
+            continue
+        if args.leaderboard is not None and processed_with_games >= args.max_players:
+            break
+
+        games = fetch_chesscom_pgns(
+            raw_user,
+            max_games=args.max_games,
+            reviewed_only=args.reviewed_only,
+            existing_game_ids=existing_game_ids,
+            max_archives=max_archives,
+        )
+        if not games:
+            print(f"No new{' reviewed' if args.reviewed_only else ''} games found for '{raw_user}'.")
+            trained_players[norm_user] = {
+                "username": raw_user,
+                "new_games_added": 0,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+            save_trained_players(manifest_path, trained_players)
+            continue
+
+        processed_with_games += 1
+        print(
+            f"[{processed_with_games}] Labeling {len(games)} new games for '{raw_user}' "
+            f"(depth={args.depth}, workers={args.workers})..."
+        )
+        new_samples = label_games_parallel(games, sf_path=sf_path, depth=args.depth, workers=args.workers)
+        collected = deduplicate_samples(collected + new_samples)
+        for gid, _ in games:
+            existing_game_ids.add(gid)
+
+        save_jsonl(collected, out_path)
+        trained_players[norm_user] = {
+            "username": raw_user,
+            "new_games_added": len(games),
+            "samples_added": len(new_samples),
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
+        save_trained_players(manifest_path, trained_players)
+
     print(f"Saved {len(collected)} total samples to {out_path}")
     print("Label distribution:", label_distribution(collected))
 
