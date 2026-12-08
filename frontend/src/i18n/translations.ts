@@ -70,6 +70,16 @@ export interface TranslationBundle {
   playSubtitle: string;
   playAsWhite: string;
   playAsBlack: string;
+  playAsRandom: string;
+  timeControlLabel: string;
+  unlimitedTime: string;
+  minutesShort: string;
+  resign: string;
+  confirmResign: string;
+  resignedMessage: string;
+  timeoutMessage: string;
+  drawMessage: string;
+  youLabel: string;
   newGame: string;
   startMatch: string;
   changeOpponent: string;
@@ -81,6 +91,8 @@ export interface TranslationBundle {
   checkmateAlert: string;
   whiteWins: string;
   blackWins: string;
+  whiteWon: string;
+  blackWon: string;
   soundOn: string;
   soundOff: string;
   adminTitle: string;
@@ -181,6 +193,16 @@ export const translations: Record<Locale, TranslationBundle> = {
       'Pick a Coach by Elo rating, play a live game, and get real-time explanations after every move.',
     playAsWhite: 'Play as White',
     playAsBlack: 'Play as Black',
+    playAsRandom: 'Random',
+    timeControlLabel: 'Time Control',
+    unlimitedTime: 'Unlimited',
+    minutesShort: 'min',
+    resign: 'Resign',
+    confirmResign: 'Confirm Resign?',
+    resignedMessage: 'You resigned',
+    timeoutMessage: 'Time out',
+    drawMessage: 'Game drawn',
+    youLabel: 'You',
     newGame: 'New Game',
     startMatch: 'Start Match',
     changeOpponent: 'Change Opponent',
@@ -192,6 +214,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     checkmateAlert: 'Checkmate!',
     whiteWins: 'White wins by checkmate',
     blackWins: 'Black wins by checkmate',
+    whiteWon: 'White wins',
+    blackWon: 'Black wins',
     soundOn: 'Sound On',
     soundOff: 'Muted',
     adminTitle: 'Admin · Model Benchmark & Stockfish Comparison',
@@ -318,6 +342,16 @@ export const translations: Record<Locale, TranslationBundle> = {
       'یکی از استادها را بر اساس ریتینگ (Elo) انتخاب کنید، بازی کنید و بعد از هر حرکت توضیح همان استاد را ببینید.',
     playAsWhite: 'بازی با سفید',
     playAsBlack: 'بازی با سیاه',
+    playAsRandom: 'تصادفی (رندوم)',
+    timeControlLabel: 'زمان بازی',
+    unlimitedTime: 'بدون محدودیت زمان',
+    minutesShort: 'دقیقه',
+    resign: 'تسلیم (ریزاین)',
+    confirmResign: 'تایید تسلیم؟',
+    resignedMessage: 'شما تسلیم شدید',
+    timeoutMessage: 'اتمام وقت',
+    drawMessage: 'بازی مساوی شد',
+    youLabel: 'شما',
     newGame: 'بازی جدید',
     startMatch: 'شروع بازی',
     changeOpponent: 'تغییر حریف',
@@ -329,6 +363,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     checkmateAlert: 'کیش و مات!',
     whiteWins: 'سفید با کیش و مات برنده شد',
     blackWins: 'سیاه با کیش و مات برنده شد',
+    whiteWon: 'سفید برنده شد',
+    blackWon: 'سیاه برنده شد',
     soundOn: 'صدا روشن',
     soundOff: 'بی‌صدا',
     adminTitle: 'ادمین · بنچمارک مدل و مقایسه با Stockfish',
