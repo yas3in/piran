@@ -4,7 +4,7 @@ import type { AnalysisLevel, PlayerColor } from '../types/piran';
 
 export type Locale = 'en' | 'fa';
 export type Theme = 'dark' | 'light';
-export type PageView = 'dashboard' | 'play' | 'review';
+export type PageView = 'dashboard' | 'play' | 'review' | 'admin';
 export type PieceSet = 'maestro' | 'cburnett' | 'merida' | 'alpha' | 'staunty';
 export type BoardTheme = 'piran' | 'classic' | 'walnut' | 'slate';
 

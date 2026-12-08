@@ -7,6 +7,7 @@ export interface TranslationBundle {
   navDashboard: string;
   navPlay: string;
   navReview: string;
+  navAdmin: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -70,6 +71,9 @@ export interface TranslationBundle {
   playAsWhite: string;
   playAsBlack: string;
   newGame: string;
+  startMatch: string;
+  changeOpponent: string;
+  selectOpponentPrompt: string;
   coachThinking: string;
   analyzeInReview: string;
   gameOverLabel: string;
@@ -79,6 +83,16 @@ export interface TranslationBundle {
   blackWins: string;
   soundOn: string;
   soundOff: string;
+  adminTitle: string;
+  adminSubtitle: string;
+  adminModelParams: string;
+  adminStockfishComparison: string;
+  adminPerClassMetrics: string;
+  adminConfusionMatrix: string;
+  adminEstimatedElo: string;
+  adminExactAgreement: string;
+  adminDatasetSize: string;
+  adminMacroF1: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -92,6 +106,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     navDashboard: 'Dashboard',
     navPlay: 'Play vs Coach',
     navReview: 'Game Review',
+    navAdmin: 'Admin & Benchmark',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -158,6 +173,9 @@ export const translations: Record<Locale, TranslationBundle> = {
     playAsWhite: 'Play as White',
     playAsBlack: 'Play as Black',
     newGame: 'New Game',
+    startMatch: 'Start Match',
+    changeOpponent: 'Change Opponent',
+    selectOpponentPrompt: '1. Choose your opponent & color, then start the match',
     coachThinking: 'Coach is thinking...',
     analyzeInReview: 'Analyze in Game Review',
     gameOverLabel: 'Game Over',
@@ -167,6 +185,17 @@ export const translations: Record<Locale, TranslationBundle> = {
     blackWins: 'Black wins by checkmate',
     soundOn: 'Sound On',
     soundOff: 'Muted',
+    adminTitle: 'Admin · Model Benchmark & Stockfish Comparison',
+    adminSubtitle:
+      'Inspect ML model parameters, dataset balance, per-class F1 scores, and alignment with Stockfish.',
+    adminModelParams: 'Model Parameters & Dataset',
+    adminStockfishComparison: 'Stockfish Alignment',
+    adminPerClassMetrics: 'Per-Class Performance (vs Stockfish Ground Truth)',
+    adminConfusionMatrix: 'Confusion Matrix',
+    adminEstimatedElo: 'Estimated Review Elo',
+    adminExactAgreement: 'Stockfish Agreement',
+    adminDatasetSize: 'Dataset Samples',
+    adminMacroF1: 'Macro F1',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -204,6 +233,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     navDashboard: 'داشبورد',
     navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
+    navAdmin: 'ادمین و بنچمارک',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',
@@ -270,6 +300,9 @@ export const translations: Record<Locale, TranslationBundle> = {
     playAsWhite: 'بازی با سفید',
     playAsBlack: 'بازی با سیاه',
     newGame: 'بازی جدید',
+    startMatch: 'شروع بازی',
+    changeOpponent: 'تغییر حریف',
+    selectOpponentPrompt: '۱. حریف و رنگ مهره‌های خود را انتخاب کنید و سپس بازی را شروع کنید',
     coachThinking: 'استاد در حال فکر کردن...',
     analyzeInReview: 'تحلیل کامل در Game Review',
     gameOverLabel: 'پایان بازی',
@@ -279,6 +312,17 @@ export const translations: Record<Locale, TranslationBundle> = {
     blackWins: 'سیاه با کیش و مات برنده شد',
     soundOn: 'صدا روشن',
     soundOff: 'بی‌صدا',
+    adminTitle: 'ادمین · بنچمارک مدل و مقایسه با Stockfish',
+    adminSubtitle:
+      'بررسی پارامترهای مدل ML، توزیع دیتاست، دقت هر کلاس و میزان نزدیکی به ارزیابی Stockfish.',
+    adminModelParams: 'پارامترهای مدل و دیتاست',
+    adminStockfishComparison: 'مقایسه با Stockfish',
+    adminPerClassMetrics: 'عملکرد در هر کلاس (در برابر مرجع Stockfish)',
+    adminConfusionMatrix: 'ماتریس سردرگمی (Confusion Matrix)',
+    adminEstimatedElo: 'تخمین ریتینگ (Elo)',
+    adminExactAgreement: 'تطابق با Stockfish',
+    adminDatasetSize: 'حجم دیتاست',
+    adminMacroF1: 'Macro F1',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

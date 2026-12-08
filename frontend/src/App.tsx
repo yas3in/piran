@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Languages, Moon, Sun } from 'lucide-react';
 import { translations } from './i18n/translations';
+import { AdminPage } from './pages/AdminPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GameReviewPage } from './pages/GameReviewPage';
 import { PlayPage } from './pages/PlayPage';
@@ -109,6 +110,17 @@ export function App() {
               >
                 {t.navReview}
               </button>
+              <button
+                type="button"
+                onClick={() => setPage('admin')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  page === 'admin'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {t.navAdmin}
+              </button>
             </nav>
           </div>
 
@@ -183,6 +195,8 @@ export function App() {
           <DashboardPage t={t} />
         ) : page === 'play' ? (
           <PlayPage t={t} />
+        ) : page === 'admin' ? (
+          <AdminPage t={t} />
         ) : (
           <GameReviewPage t={t} />
         )}

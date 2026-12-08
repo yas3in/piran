@@ -1,4 +1,5 @@
 import type {
+  AdminBenchmarkResponse,
   AnalysisLevel,
   BotMoveResponse,
   ChessComPlayerGames,
@@ -85,4 +86,7 @@ export const piranApi = {
       method: 'POST',
       body: JSON.stringify({ fen, target_elo: targetElo }),
     }),
+
+  getAdminBenchmark: (): Promise<AdminBenchmarkResponse> =>
+    requestJson<AdminBenchmarkResponse>('/api/v1/admin/benchmark'),
 };

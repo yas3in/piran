@@ -233,6 +233,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/analysis/{job_id}", get(get_job_status))
         .route("/api/v1/models/current", get(get_current_model))
+        .route("/api/v1/admin/benchmark", get(get_admin_benchmark))
         .route("/api/v1/bot/move", post(play_bot_move_handler))
         .route(
             "/api/v1/chesscom/players/{username}/games",
@@ -540,6 +541,35 @@ async fn get_current_model(State(state): State<AppState>) -> Json<ModelMetadata>
     Json(state.model.metadata().clone())
 }
 
+#[derive(Debug, Serialize)]
+pub struct AdminBenchmarkResponse {
+    pub active_model: ModelMetadata,
+    pub reference_engine: &'static str,
+    pub artifact_metadata: Option<serde_json::Value>,
+}
+
+async fn get_admin_benchmark(State(state): State<AppState>) -> Json<AdminBenchmarkResponse> {
+    let candidate_paths = [
+        "ml/artifacts/current/metadata.json",
+        "../ml/artifacts/current/metadata.json",
+    ];
+    let mut artifact_metadata = None;
+    for path in candidate_paths {
+        if let Ok(raw) = tokio::fs::read_to_string(path).await {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                artifact_metadata = Some(parsed);
+                break;
+            }
+        }
+    }
+
+    Json(AdminBenchmarkResponse {
+        active_model: state.model.metadata().clone(),
+        reference_engine: "Stockfish (UCI)",
+        artifact_metadata,
+    })
+}
+
 #[derive(Debug, Deserialize)]
 struct ChessComGamesQuery {
     #[serde(default)]
@@ -801,5 +831,20 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(json["move_uci"], "e2e4");
         assert_eq!(json["move_san"], "e4");
+    }
+
+    #[tokio::test]
+    async fn admin_benchmark_endpoint_returns_model_info() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/benchmark")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
     }
 }

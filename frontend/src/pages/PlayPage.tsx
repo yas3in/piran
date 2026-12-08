@@ -1,11 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Loader2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { piranApi } from '../api/client';
 import {
   COACHES,
-  type CoachId,
   generateLiveMoveCommentary,
   getCoachById,
 } from '../coaches/coaches';
@@ -42,6 +41,7 @@ export function PlayPage({ t }: PlayPageProps) {
     openGame,
   } = useReviewStore();
 
+  const [inMatch, setInMatch] = useState(false);
   const [playerColor, setPlayerColor] = useState<PlayerColor>('white');
   const [orientation, setOrientation] = useState<PlayerColor>('white');
   const [moves, setMoves] = useState<LiveMoveEntry[]>([]);
@@ -110,29 +110,24 @@ export function PlayPage({ t }: PlayPageProps) {
     },
   });
 
-  const startNewGame = useCallback(
-    (color: PlayerColor, coachId: CoachId = selectedCoachId) => {
-      setPlayerColor(color);
-      setOrientation(color);
-      setMoves([]);
-      setViewPlyIndex(0);
-      setLastBotMoveSan(null);
-      setIsCheck(false);
-      setIsCheckmate(false);
-      setIsGameOver(false);
-      setBotError(null);
+  const startMatch = useCallback(() => {
+    setOrientation(playerColor);
+    setMoves([]);
+    setViewPlyIndex(0);
+    setLastBotMoveSan(null);
+    setIsCheck(false);
+    setIsCheckmate(false);
+    setIsGameOver(false);
+    setBotError(null);
+    setInMatch(true);
 
-      if (color === 'black') {
-        const nextCoach = getCoachById(coachId);
-        botMutation.mutate({ targetFen: INITIAL_FEN, elo: nextCoach.elo });
-      }
-    },
-    [selectedCoachId, botMutation],
-  );
+    if (playerColor === 'black') {
+      botMutation.mutate({ targetFen: INITIAL_FEN, elo: coach.elo });
+    }
+  }, [playerColor, coach.elo, botMutation]);
 
-  // When user plays a move on the board (only allowed when viewing the latest position)
   const handlePlayerMove = (nextFen: string) => {
-    if (isGameOver || botMutation.isPending || viewPlyIndex !== moves.length) return;
+    if (!inMatch || isGameOver || botMutation.isPending || viewPlyIndex !== moves.length) return;
 
     const prevChess = new Chess(latestFen);
     const turnNow: PlayerColor = prevChess.turn() === 'w' ? 'white' : 'black';
@@ -187,85 +182,133 @@ export function PlayPage({ t }: PlayPageProps) {
     [selectedCoachId, lastBotMoveSan, displayedEval, isCheck, isCheckmate, locale],
   );
 
-  return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+  // Step 1: Pre-Match Opponent Selection Lobby
+  if (!inMatch) {
+    return (
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
             {t.playTitle}
           </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">{t.playSubtitle}</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{t.selectOpponentPrompt}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => startNewGame('white')}
-            className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
-              playerColor === 'white'
-                ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-            }`}
-          >
-            {t.playAsWhite}
-          </button>
-          <button
-            type="button"
-            onClick={() => startNewGame('black')}
-            className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
-              playerColor === 'black'
-                ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-            }`}
-          >
-            {t.playAsBlack}
-          </button>
-          <button
-            type="button"
-            onClick={() => startNewGame(playerColor)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {t.newGame}
-          </button>
+        {/* Opponent Roster */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {COACHES.map((c) => {
+            const isSelected = c.id === selectedCoachId;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedCoachId(c.id)}
+                className={`flex items-center gap-3.5 rounded-lg border p-3.5 text-start transition-colors ${
+                  isSelected
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                <img
+                  src={c.avatar}
+                  alt={c.name[locale]}
+                  className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--border-hairline)] bg-white object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                      {c.name[locale]}
+                    </span>
+                    <span className="tabular-nums shrink-0 rounded bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--accent)]">
+                      {c.elo} Elo
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">{c.title[locale]}</div>
+                </div>
+              </button>
+            );
+          })}
         </div>
-      </div>
 
-      {/* Coach Roster Grid */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        {COACHES.map((c) => {
-          const isSelected = c.id === selectedCoachId;
-          return (
+        {/* Color & Start Match Card */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+          <div className="flex items-center gap-3">
+            <img
+              src={coach.avatar}
+              alt={coach.name[locale]}
+              className="h-12 w-12 rounded-full border border-[var(--accent)] bg-white object-cover"
+            />
+            <div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
+                {coach.name[locale]} · <span className="font-mono text-[var(--accent)]">{coach.elo} Elo</span>
+              </div>
+              <div className="text-xs text-[var(--text-muted)]">{coach.title[locale]}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              key={c.id}
               type="button"
-              onClick={() => {
-                setSelectedCoachId(c.id);
-                startNewGame(playerColor, c.id);
-              }}
-              className={`flex items-center gap-2.5 rounded-lg border p-2.5 text-start transition-colors ${
-                isSelected
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
+              onClick={() => setPlayerColor('white')}
+              className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
+                playerColor === 'white'
+                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
-              <img
-                src={c.avatar}
-                alt={c.name[locale]}
-                className="h-11 w-11 shrink-0 rounded-full border border-[var(--border-hairline)] bg-white object-cover"
-              />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                  {c.name[locale]}
-                </div>
-                <div className="tabular-nums font-mono text-[11px] font-medium text-[var(--accent)]">
-                  {c.elo} Elo
-                </div>
-              </div>
+              {t.playAsWhite}
             </button>
-          );
-        })}
+            <button
+              type="button"
+              onClick={() => setPlayerColor('black')}
+              className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
+                playerColor === 'black'
+                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              {t.playAsBlack}
+            </button>
+            <button
+              type="button"
+              onClick={startMatch}
+              className="inline-flex items-center gap-2 rounded-md bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {t.startMatch}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Step 2: Active Match View
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
+      {/* Compact Match Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setInMatch(false)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {t.changeOpponent}
+          </button>
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            {coach.name[locale]} ({coach.elo} Elo)
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={startMatch}
+          className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          {t.newGame}
+        </button>
       </div>
 
       {/* Main Play Area */}

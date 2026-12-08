@@ -51,6 +51,9 @@ def train_and_evaluate(
         y_eval, y_pred, labels=present_labels, output_dict=True, zero_division=0
     )
     cm = confusion_matrix(y_eval, y_pred, labels=present_labels).tolist()
+    exact_accuracy = float(np.mean(y_eval == y_pred))
+    # Heuristic review-alignment Elo benchmark derived from Stockfish agreement & Macro F1
+    estimated_review_elo = int(round(1000 + (exact_accuracy * 0.6 + macro_f1 * 0.4) * 1600))
 
     out_dir = Path(artifact_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -66,6 +69,14 @@ def train_and_evaluate(
         "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "supported_classes": list(MOVE_CLASSES),
+        "hyperparameters": {
+            "algorithm": "HistGradientBoostingClassifier",
+            "max_iter": 150,
+            "learning_rate": 0.08,
+            "max_depth": 6,
+            "class_weight": "balanced",
+            "random_state": seed,
+        },
         "sample_counts": {
             "total": len(samples),
             "train": len(train_samples),
@@ -74,8 +85,10 @@ def train_and_evaluate(
         },
         "label_distribution": label_distribution(samples),
         "metrics": {
+            "accuracy": exact_accuracy,
             "macro_f1": macro_f1,
             "weighted_f1": weighted_f1,
+            "estimated_review_elo": estimated_review_elo,
             "per_class": per_class,
             "confusion_matrix_labels": present_labels,
             "confusion_matrix": cm,
