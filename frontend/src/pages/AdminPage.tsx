@@ -517,6 +517,7 @@ export function AdminPage({ t }: AdminPageProps) {
               selectedPlyIndex={viewPly}
               pieceSet={pieceSet}
               boardTheme={boardTheme}
+              allowMoveColor="none"
               t={t}
               onSelectPly={(idx) =>
                 setViewPly(Math.max(0, Math.min(arenaMoves.length, idx)))

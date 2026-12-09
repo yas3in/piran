@@ -572,6 +572,11 @@ export function PlayPage({ t }: PlayPageProps) {
             selectedPlyIndex={viewPlyIndex}
             pieceSet={pieceSet}
             boardTheme={boardTheme}
+            allowMoveColor={
+              inMatch && !isGameOver && !botMutation.isPending && viewPlyIndex === moves.length
+                ? playerColor
+                : 'none'
+            }
             t={t}
             onSelectPly={(idx) =>
               setViewPlyIndex(Math.max(0, Math.min(moves.length, idx)))
