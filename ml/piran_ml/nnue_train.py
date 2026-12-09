@@ -125,9 +125,9 @@ def load_positions_from_sources(
                 add_record(fen, white_cp)
 
     n = len(targets)
-    x = np.zeros((n, NUM_FEATURES), dtype=np.float32)
+    x = np.zeros((n, NUM_FEATURES), dtype=np.uint8)
     for i, idxs in enumerate(rows_idx):
-        x[i, idxs] = 1.0
+        x[i, idxs] = 1
     y = np.asarray(targets, dtype=np.float32)
     return x, y
 
@@ -205,7 +205,7 @@ def train_nnue(
         steps = 0
         for s in range(0, len(tr_idx), batch_size):
             b_idx = tr_idx[ep_perm[s : s + batch_size]]
-            xb = torch.from_numpy(x[b_idx])
+            xb = torch.from_numpy(x[b_idx]).float()
             yb = torch.from_numpy(y[b_idx])
             opt.zero_grad(set_to_none=True)
             pred_cp = model(xb)
@@ -219,9 +219,13 @@ def train_nnue(
 
         model.eval()
         with torch.no_grad():
-            va_cp = model(torch.from_numpy(x[va_idx]))
-            va_wdl = torch.sigmoid(va_cp / 400.0)
-            va_loss = float(torch.mean((va_wdl - torch.from_numpy(y[va_idx])) ** 2).item())
+            va_losses = []
+            for s in range(0, len(va_idx), 2048):
+                vb = va_idx[s : s + 2048]
+                va_cp = model(torch.from_numpy(x[vb]).float())
+                va_wdl = torch.sigmoid(va_cp / 400.0)
+                va_losses.append(float(torch.sum((va_wdl - torch.from_numpy(y[vb])) ** 2).item()))
+            va_loss = sum(va_losses) / max(1, len(va_idx))
 
         if va_loss < best_val:
             best_val = va_loss
