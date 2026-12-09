@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
 use shakmaty::{
     fen::Fen, uci::UciMove, Bitboard, CastlingMode, Chess, Color, File, Move, Position, Rank, Role,
     Square, zobrist::{Zobrist64, ZobristHash},
@@ -11,65 +10,96 @@ use shakmaty::{
 use crate::domain::WhiteCentipawns;
 use crate::engine::WhiteEvaluation;
 
-#[derive(Deserialize)]
-struct RawNnueNetwork {
-    qa: i32,
-    qb: i32,
-    w1: Vec<Vec<i32>>,
-    b1: Vec<i32>,
-    w2: Vec<Vec<i32>>,
-    b2: Vec<i32>,
-    w3: Vec<i32>,
-    b3: i64,
-}
+const NNUE_H1: usize = 512;
+const NNUE_H2: usize = 32;
 
 struct NnueNetwork {
     qa: i32,
     qb: i32,
-    w1_flat: Vec<i32>, // 768 * 128 contiguous for SIMD auto-vectorization
-    b1: [i32; 128],
-    w2_flat: Vec<i32>, // 32 * 128 contiguous
-    b2: [i32; 32],
-    w3: [i32; 32],
+    w1_flat: Vec<i32>, // 768 * 512 contiguous for SIMD auto-vectorization
+    b1: [i32; NNUE_H1],
+    w2_flat: Vec<i32>, // 32 * 512 contiguous
+    b2: [i32; NNUE_H2],
+    w3: [i32; NNUE_H2],
     b3: i64,
 }
 
+fn read_i16_le(bytes: &[u8], offset: &mut usize) -> i32 {
+    let val = i16::from_le_bytes([bytes[*offset], bytes[*offset + 1]]);
+    *offset += 2;
+    i32::from(val)
+}
+
+fn read_i32_le(bytes: &[u8], offset: &mut usize) -> i32 {
+    let val = i32::from_le_bytes([
+        bytes[*offset],
+        bytes[*offset + 1],
+        bytes[*offset + 2],
+        bytes[*offset + 3],
+    ]);
+    *offset += 4;
+    val
+}
+
 static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
-    let raw: RawNnueNetwork = serde_json::from_str(include_str!("../assets/piran_nnue.json"))
-        .expect("embedded piran_nnue.json must be valid");
-    let mut w1_flat = vec![0i32; 768 * 128];
-    for (r, row) in raw.w1.iter().enumerate().take(768) {
-        w1_flat[r * 128..(r + 1) * 128].copy_from_slice(&row[..128]);
-    }
-    let mut b1 = [0i32; 128];
-    b1.copy_from_slice(&raw.b1[..128]);
+    let bytes = include_bytes!("../assets/piran_nnue.bin");
+    assert!(bytes.len() >= 28 && &bytes[0..4] == b"PNN2", "invalid PNN2 NNUE binary");
+    let mut off = 4usize;
+    let h1_dim = read_i32_le(bytes, &mut off) as usize;
+    let h2_dim = read_i32_le(bytes, &mut off) as usize;
+    assert_eq!(h1_dim, NNUE_H1);
+    assert_eq!(h2_dim, NNUE_H2);
+    let qa = read_i32_le(bytes, &mut off);
+    let qb = read_i32_le(bytes, &mut off);
+    let b3 = i64::from_le_bytes([
+        bytes[off],
+        bytes[off + 1],
+        bytes[off + 2],
+        bytes[off + 3],
+        bytes[off + 4],
+        bytes[off + 5],
+        bytes[off + 6],
+        bytes[off + 7],
+    ]);
+    off += 8;
 
-    let mut w2_flat = vec![0i32; 32 * 128];
-    for (r, row) in raw.w2.iter().enumerate().take(32) {
-        w2_flat[r * 128..(r + 1) * 128].copy_from_slice(&row[..128]);
+    let mut w1_flat = vec![0i32; 768 * NNUE_H1];
+    for v in &mut w1_flat {
+        *v = read_i16_le(bytes, &mut off);
     }
-    let mut b2 = [0i32; 32];
-    b2.copy_from_slice(&raw.b2[..32]);
-
-    let mut w3 = [0i32; 32];
-    w3.copy_from_slice(&raw.w3[..32]);
+    let mut b1 = [0i32; NNUE_H1];
+    for v in &mut b1 {
+        *v = read_i16_le(bytes, &mut off);
+    }
+    let mut w2_flat = vec![0i32; NNUE_H2 * NNUE_H1];
+    for v in &mut w2_flat {
+        *v = read_i16_le(bytes, &mut off);
+    }
+    let mut b2 = [0i32; NNUE_H2];
+    for v in &mut b2 {
+        *v = read_i32_le(bytes, &mut off);
+    }
+    let mut w3 = [0i32; NNUE_H2];
+    for v in &mut w3 {
+        *v = read_i32_le(bytes, &mut off);
+    }
 
     NnueNetwork {
-        qa: raw.qa,
-        qb: raw.qb,
+        qa,
+        qb,
         w1_flat,
         b1,
         w2_flat,
         b2,
         w3,
-        b3: raw.b3,
+        b3,
     }
 });
 
 #[derive(Clone, Copy)]
 pub struct NnueAccumulator {
-    pub white: [i32; 128],
-    pub black: [i32; 128],
+    pub white: [i32; NNUE_H1],
+    pub black: [i32; NNUE_H1],
 }
 
 #[inline]
@@ -89,9 +119,9 @@ impl NnueAccumulator {
         let mut black = net.b1;
         for (sq, piece) in pos.board().iter() {
             let (w_idx, b_idx) = nnue_feature_indices(sq, piece.role, piece.color);
-            let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
-            let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
-            for j in 0..128 {
+            let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
+            let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
+            for j in 0..NNUE_H1 {
                 white[j] += w_row[j];
                 black[j] += b_row[j];
             }
@@ -103,9 +133,9 @@ impl NnueAccumulator {
     fn sub_piece(&mut self, sq: Square, role: Role, color: Color) {
         let net = &*NNUE_NET;
         let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
-        let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
-        let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
-        for j in 0..128 {
+        let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
+        let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
+        for j in 0..NNUE_H1 {
             self.white[j] -= w_row[j];
             self.black[j] -= b_row[j];
         }
@@ -115,9 +145,9 @@ impl NnueAccumulator {
     fn add_piece(&mut self, sq: Square, role: Role, color: Color) {
         let net = &*NNUE_NET;
         let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
-        let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
-        let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
-        for j in 0..128 {
+        let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
+        let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
+        for j in 0..NNUE_H1 {
             self.white[j] += w_row[j];
             self.black[j] += b_row[j];
         }
@@ -368,7 +398,7 @@ const KING_EG_PST: [i32; 64] = [
    -50, -30, -20, -20, -20, -20, -30, -50,
 ];
 
-/// Quantized PiranNNUE (768 -> 128 -> 32 -> 1) evaluation from pre-computed accumulator.
+/// Quantized PiranNNUE (768 -> 512 -> 32 -> 1) evaluation from pre-computed accumulator.
 #[inline]
 pub fn evaluate_nnue_acc(acc: &NnueAccumulator, turn: Color) -> i32 {
     let net = &*NNUE_NET;
@@ -376,23 +406,23 @@ pub fn evaluate_nnue_acc(acc: &NnueAccumulator, turn: Color) -> i32 {
         Color::White => &acc.white,
         Color::Black => &acc.black,
     };
-    let mut h1 = [0i32; 128];
-    for j in 0..128 {
+    let mut h1 = [0i32; NNUE_H1];
+    for j in 0..NNUE_H1 {
         h1[j] = raw_h1[j].clamp(0, net.qa);
     }
 
-    let mut h2 = [0i32; 32];
+    let mut h2 = [0i32; NNUE_H2];
     for (k, out_h2) in h2.iter_mut().enumerate() {
         let mut acc_k = net.b2[k];
-        let row = &net.w2_flat[k * 128..(k + 1) * 128];
-        for j in 0..128 {
+        let row = &net.w2_flat[k * NNUE_H1..(k + 1) * NNUE_H1];
+        for j in 0..NNUE_H1 {
             acc_k += h1[j] * row[j];
         }
         *out_h2 = (acc_k / net.qb).clamp(0, net.qa);
     }
 
     let mut out = net.b3;
-    for k in 0..32 {
+    for k in 0..NNUE_H2 {
         out += i64::from(h2[k]) * i64::from(net.w3[k]);
     }
     (out / i64::from(net.qa * net.qb)).clamp(-10_000, 10_000) as i32

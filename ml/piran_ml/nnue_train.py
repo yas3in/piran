@@ -1,9 +1,10 @@
-"""Train a lightweight 768->128->32->1 NNUE position evaluator and export quantized weights."""
+"""Train a 768->512->32->1 NNUE evaluator and export compact little-endian binary weights."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import struct
 import time
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,12 @@ import numpy as np
 import torch
 from torch import nn
 
-PIECE_ORDER = {"P": 0, "N": 1, "B": 2, "R": 3, "Q": 4, "K": 5, "p": 6, "n": 7, "b": 8, "r": 9, "q": 10, "k": 11}
+PIECE_ORDER = {
+    "P": 0, "N": 1, "B": 2, "R": 3, "Q": 4, "K": 5,
+    "p": 6, "n": 7, "b": 8, "r": 9, "q": 10, "k": 11,
+}
 NUM_FEATURES = 768
-HIDDEN1 = 128
+HIDDEN1 = 512
 HIDDEN2 = 32
 QA = 255
 QB = 64
@@ -52,10 +56,10 @@ def encode_nnue_indices(fen: str) -> tuple[list[int], bool] | None:
 
 
 class PiranNNUE(nn.Module):
-    def __init__(self) -> None:
+    def __init__(self, hidden1: int = HIDDEN1) -> None:
         super().__init__()
-        self.fc1 = nn.Linear(NUM_FEATURES, HIDDEN1)
-        self.fc2 = nn.Linear(HIDDEN1, HIDDEN2)
+        self.fc1 = nn.Linear(NUM_FEATURES, hidden1)
+        self.fc2 = nn.Linear(hidden1, HIDDEN2)
         self.fc3 = nn.Linear(HIDDEN2, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -64,39 +68,61 @@ class PiranNNUE(nn.Module):
         return self.fc3(h2).squeeze(-1) * SCALE
 
 
-def load_positions_from_dataset(
-    path: Path, max_samples: int | None = None
+def load_positions_from_sources(
+    dataset_path: Path,
+    lichess_evals_path: Path | None = None,
+    max_samples: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     seen_fens: set[str] = set()
     rows_idx: list[list[int]] = []
     targets: list[float] = []
 
-    with path.open("r", encoding="utf-8") as f:
-        for raw in f:
-            s = raw.strip()
-            if not s:
-                continue
-            try:
-                obj = json.loads(s)
-                fen = str(obj["fen_before"])
-                if fen in seen_fens:
-                    continue
-                encoded = encode_nnue_indices(fen)
-                if encoded is None:
-                    continue
-                indices, is_white = encoded
-                white_cp = int(obj["features"]["evaluation_before_white_cp"])
-            except Exception:
-                continue
+    def add_record(fen: str, white_cp: int) -> bool:
+        if fen in seen_fens:
+            return False
+        encoded = encode_nnue_indices(fen)
+        if encoded is None:
+            return False
+        indices, is_white = encoded
+        seen_fens.add(fen)
+        stm_cp = white_cp if is_white else -white_cp
+        stm_cp = max(-2500, min(2500, stm_cp))
+        wdl_target = float(1.0 / (1.0 + np.exp(-stm_cp / 400.0)))
+        rows_idx.append(indices)
+        targets.append(wdl_target)
+        return True
 
-            seen_fens.add(fen)
-            stm_cp = white_cp if is_white else -white_cp
-            stm_cp = max(-2500, min(2500, stm_cp))
-            wdl_target = float(1.0 / (1.0 + np.exp(-stm_cp / 400.0)))
-            rows_idx.append(indices)
-            targets.append(wdl_target)
-            if max_samples is not None and len(targets) >= max_samples:
-                break
+    if dataset_path.exists():
+        with dataset_path.open("r", encoding="utf-8") as f:
+            for raw in f:
+                s = raw.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                    fen = str(obj["fen_before"])
+                    white_cp = int(obj["features"]["evaluation_before_white_cp"])
+                except Exception:
+                    continue
+                add_record(fen, white_cp)
+                if max_samples is not None and len(targets) >= max_samples:
+                    break
+
+    if lichess_evals_path is not None and lichess_evals_path.exists():
+        with lichess_evals_path.open("r", encoding="utf-8") as f:
+            for raw in f:
+                if max_samples is not None and len(targets) >= max_samples:
+                    break
+                s = raw.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                    fen = str(obj["fen"])
+                    white_cp = int(obj["white_cp"])
+                except Exception:
+                    continue
+                add_record(fen, white_cp)
 
     n = len(targets)
     x = np.zeros((n, NUM_FEATURES), dtype=np.float32)
@@ -106,38 +132,34 @@ def load_positions_from_dataset(
     return x, y
 
 
-def export_quantized_nnue(model: PiranNNUE, out_path: Path) -> dict[str, Any]:
+def export_quantized_nnue_bin(model: PiranNNUE, out_path: Path) -> dict[str, Any]:
     state = model.state_dict()
-    w1 = state["fc1.weight"].cpu().numpy()  # (128, 768)
-    b1 = state["fc1.bias"].cpu().numpy()    # (128,)
-    w2 = state["fc2.weight"].cpu().numpy()  # (32, 128)
+    w1 = state["fc1.weight"].cpu().numpy()  # (512, 768)
+    b1 = state["fc1.bias"].cpu().numpy()    # (512,)
+    w2 = state["fc2.weight"].cpu().numpy()  # (32, 512)
     b2 = state["fc2.bias"].cpu().numpy()    # (32,)
     w3 = state["fc3.weight"].cpu().numpy().reshape(-1)  # (32,)
     b3 = float(state["fc3.bias"].cpu().numpy().item())
 
-    # Quantize layer 1 to i16 with QA=255, layers 2 & 3 to float32/i16-safe integer scaling
-    w1_q = np.clip(np.round(w1.T * QA), -32000, 32000).astype(int).tolist()  # [768][128]
-    b1_q = np.clip(np.round(b1 * QA), -32000, 32000).astype(int).tolist()
-    w2_q = np.clip(np.round(w2 * QB), -32000, 32000).astype(int).tolist()    # [32][128]
-    b2_q = np.clip(np.round(b2 * QA * QB), -1_000_000, 1_000_000).astype(int).tolist()
-    w3_q = np.clip(np.round(w3 * QB * SCALE), -1_000_000, 1_000_000).astype(int).tolist()
+    w1_q = np.clip(np.round(w1.T * QA), -32000, 32000).astype("<i2")  # (768, 512)
+    b1_q = np.clip(np.round(b1 * QA), -32000, 32000).astype("<i2")    # (512,)
+    w2_q = np.clip(np.round(w2 * QB), -32000, 32000).astype("<i2")    # (32, 512)
+    b2_q = np.clip(np.round(b2 * QA * QB), -1_000_000_000, 1_000_000_000).astype("<i4")
+    w3_q = np.clip(np.round(w3 * QB * SCALE), -1_000_000_000, 1_000_000_000).astype("<i4")
     b3_q = int(round(b3 * QA * QB * SCALE))
 
-    payload = {
-        "architecture": "PiranNNUE-768x128x32x1",
-        "qa": QA,
-        "qb": QB,
-        "w1": w1_q,
-        "b1": b1_q,
-        "w2": w2_q,
-        "b2": b2_q,
-        "w3": w3_q,
-        "b3": b3_q,
-    }
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    header = struct.pack("<4sIIiiq", b"PNN2", HIDDEN1, HIDDEN2, QA, QB, b3_q)
+    with out_path.open("wb") as f:
+        f.write(header)
+        f.write(w1_q.tobytes(order="C"))
+        f.write(b1_q.tobytes(order="C"))
+        f.write(w2_q.tobytes(order="C"))
+        f.write(b2_q.tobytes(order="C"))
+        f.write(w3_q.tobytes(order="C"))
+
     return {
-        "architecture": payload["architecture"],
+        "architecture": f"PiranNNUE-768x{HIDDEN1}x{HIDDEN2}x1",
         "bytes": out_path.stat().st_size,
         "params": sum(p.numel() for p in model.parameters()),
     }
@@ -146,7 +168,8 @@ def export_quantized_nnue(model: PiranNNUE, out_path: Path) -> dict[str, Any]:
 def train_nnue(
     dataset_path: Path,
     out_path: Path,
-    epochs: int = 12,
+    lichess_evals_path: Path | None = None,
+    epochs: int = 15,
     batch_size: int = 512,
     lr: float = 1.5e-3,
     seed: int = 42,
@@ -155,7 +178,9 @@ def train_nnue(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    x, y = load_positions_from_dataset(dataset_path, max_samples=max_samples)
+    x, y = load_positions_from_sources(
+        dataset_path, lichess_evals_path=lichess_evals_path, max_samples=max_samples
+    )
     n = x.shape[0]
     if n < 100:
         raise ValueError(f"Need at least 100 unique FENs for NNUE training, got {n}")
@@ -165,7 +190,7 @@ def train_nnue(
     split = int(n * 0.9)
     tr_idx, va_idx = perm[:split], perm[split:]
 
-    model = PiranNNUE()
+    model = PiranNNUE(HIDDEN1)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
 
@@ -203,30 +228,33 @@ def train_nnue(
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
 
         print(
-            f"NNUE Epoch {epoch:02d}/{epochs:02d} | train_wdl_mse={total_loss / max(1, steps):.5f} "
+            f"NNUE-512 Epoch {epoch:02d}/{epochs:02d} | train_wdl_mse={total_loss / max(1, steps):.5f} "
             f"| val_wdl_mse={va_loss:.5f} ({time.monotonic() - t0:.1f}s)",
             flush=True,
         )
 
     model.load_state_dict(best_state)
-    export_info = export_quantized_nnue(model, out_path)
+    export_info = export_quantized_nnue_bin(model, out_path)
     export_info["unique_positions"] = n
     export_info["best_val_wdl_mse"] = round(best_val, 6)
     return export_info
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Piran NNUE Evaluator")
+    parser = argparse.ArgumentParser(description="Train Piran NNUE Evaluator (768->512->32->1)")
     parser.add_argument("--dataset", default="data/labeled_games.jsonl")
-    parser.add_argument("--out", default="../backend/assets/piran_nnue.json")
-    parser.add_argument("--epochs", type=int, default=12)
+    parser.add_argument("--lichess-evals", default=None, help="Optional filtered Lichess evals JSONL")
+    parser.add_argument("--out", default="../backend/assets/piran_nnue.bin")
+    parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch-size", type=int, default=512)
     parser.add_argument("--lr", type=float, default=1.5e-3)
     args = parser.parse_args()
 
+    lichess_path = Path(args.lichess_evals) if args.lichess_evals else None
     info = train_nnue(
         dataset_path=Path(args.dataset),
         out_path=Path(args.out),
+        lichess_evals_path=lichess_path,
         epochs=args.epochs,
         batch_size=args.batch_size,
         lr=args.lr,
