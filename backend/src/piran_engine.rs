@@ -1,5 +1,8 @@
-use std::time::Instant;
+use std::collections::HashMap;
+use std::sync::LazyLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use serde::Deserialize;
 use shakmaty::{
     fen::Fen, uci::UciMove, Bitboard, CastlingMode, Chess, Color, File, Move, Position, Rank, Role,
     Square, zobrist::{Zobrist64, ZobristHash},
@@ -7,6 +10,76 @@ use shakmaty::{
 
 use crate::domain::WhiteCentipawns;
 use crate::engine::WhiteEvaluation;
+
+#[derive(Deserialize)]
+struct NnueNetwork {
+    qa: i32,
+    qb: i32,
+    w1: Vec<Vec<i32>>,
+    b1: Vec<i32>,
+    w2: Vec<Vec<i32>>,
+    b2: Vec<i32>,
+    w3: Vec<i32>,
+    b3: i64,
+}
+
+static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../assets/piran_nnue.json"))
+        .expect("embedded piran_nnue.json must be valid")
+});
+
+static OPENING_BOOK: LazyLock<HashMap<String, Vec<(String, u32)>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../assets/opening_book.json"))
+        .expect("embedded opening_book.json must be valid")
+});
+
+fn epd_key(pos: &Chess) -> String {
+    let full = Fen::from_position(pos.clone(), shakmaty::EnPassantMode::Legal).to_string();
+    let mut parts = full.split_whitespace();
+    let b = parts.next().unwrap_or("");
+    let t = parts.next().unwrap_or("w");
+    let c = parts.next().unwrap_or("-");
+    let ep = parts.next().unwrap_or("-");
+    format!("{b} {t} {c} {ep}")
+}
+
+fn lookup_opening_book(pos: &Chess) -> Option<Move> {
+    let key = epd_key(pos);
+    let entries = OPENING_BOOK.get(&key)?;
+    let legal = pos.legal_moves();
+
+    let mut valid: Vec<(Move, u32)> = Vec::new();
+    for (uci_str, weight) in entries {
+        if let Ok(uci) = uci_str.parse::<UciMove>() {
+            if let Ok(mv) = uci.to_move(pos) {
+                if legal.contains(&mv) {
+                    valid.push((mv, *weight));
+                }
+            }
+        }
+    }
+    if valid.is_empty() {
+        return None;
+    }
+
+    let total_weight: u64 = valid.iter().map(|(_, w)| u64::from(*w)).sum();
+    if total_weight == 0 {
+        return Some(valid[0].0.clone());
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let mut pick = nanos % total_weight;
+    for (mv, w) in &valid {
+        let w64 = u64::from(*w);
+        if pick < w64 {
+            return Some(mv.clone());
+        }
+        pick -= w64;
+    }
+    Some(valid[0].0.clone())
+}
 
 const INF: i32 = 30_000;
 const MATE_SCORE: i32 = 28_000;
@@ -168,8 +241,50 @@ const KING_EG_PST: [i32; 64] = [
    -50, -30, -20, -20, -20, -20, -30, -50,
 ];
 
+/// Quantized PiranNNUE (768 -> 128 -> 32 -> 1) side-to-move evaluation in centipawns.
+pub fn evaluate_nnue(pos: &Chess) -> i32 {
+    let net = &*NNUE_NET;
+    let mut h1 = [0i32; 128];
+    h1.copy_from_slice(&net.b1[..128]);
+
+    for (sq, piece) in pos.board().iter() {
+        let raw_type = role_index(piece.role) + usize::from(piece.color == Color::Black) * 6;
+        let (persp_type, persp_sq) = match pos.turn() {
+            Color::White => (raw_type, (sq.rank() as usize) * 8 + (sq.file() as usize)),
+            Color::Black => (
+                (raw_type + 6) % 12,
+                (7 - sq.rank() as usize) * 8 + (sq.file() as usize),
+            ),
+        };
+        let row = &net.w1[persp_type * 64 + persp_sq];
+        for j in 0..128 {
+            h1[j] += row[j];
+        }
+    }
+
+    for v in &mut h1 {
+        *v = (*v).clamp(0, net.qa);
+    }
+
+    let mut h2 = [0i32; 32];
+    for (k, out_h2) in h2.iter_mut().enumerate() {
+        let mut acc = net.b2[k];
+        let row = &net.w2[k];
+        for j in 0..128 {
+            acc += h1[j] * row[j];
+        }
+        *out_h2 = (acc / net.qb).clamp(0, net.qa);
+    }
+
+    let mut out = net.b3;
+    for k in 0..32 {
+        out += i64::from(h2[k]) * i64::from(net.w3[k]);
+    }
+    (out / i64::from(net.qa * net.qb)).clamp(-10_000, 10_000) as i32
+}
+
 /// Tapered hand-crafted evaluation from `pos.turn()`'s perspective in centipawns.
-pub fn evaluate(pos: &Chess) -> i32 {
+pub fn evaluate_hce(pos: &Chess) -> i32 {
     let board = pos.board();
     let mut mg = [0i32; 2];
     let mut eg = [0i32; 2];
@@ -301,6 +416,14 @@ pub fn evaluate(pos: &Chess) -> i32 {
         Color::White => white_score + 10, // small tempo bonus
         Color::Black => -white_score + 10,
     }
+}
+
+/// Combined NNUE (75%) + Tapered HCE (25%) evaluation from `pos.turn()`'s perspective.
+#[inline]
+pub fn evaluate(pos: &Chess) -> i32 {
+    let nnue = evaluate_nnue(pos);
+    let hce = evaluate_hce(pos);
+    (nnue * 3 + hce) / 4
 }
 
 fn has_non_pawn_material(pos: &Chess) -> bool {
@@ -649,6 +772,24 @@ impl SearchEngine {
             return None;
         }
 
+        if let Some(book_mv) = lookup_opening_book(pos) {
+            let book_uci = UciMove::from_standard(&book_mv).to_string();
+            let stm_cp = evaluate(pos);
+            let white_cp = match pos.turn() {
+                Color::White => stm_cp,
+                Color::Black => -stm_cp,
+            };
+            return Some(SearchOutcome {
+                best_move: book_mv,
+                best_move_uci: book_uci.clone(),
+                score_cp: stm_cp,
+                white_eval: WhiteEvaluation::Centipawns(WhiteCentipawns(white_cp)),
+                depth: 0,
+                nodes: 1,
+                pv: vec![book_uci],
+            });
+        }
+
         self.nodes = 0;
         self.start_time = Instant::now();
         self.time_limit_ms = limits.time_limit_ms;
@@ -774,5 +915,14 @@ mod tests {
         .unwrap();
         assert_ne!(res.best_move_uci, "d5a2");
         assert!(res.nodes > 50);
+    }
+
+    #[test]
+    fn opening_book_and_nnue_evaluate_startpos() {
+        let pos = Chess::default();
+        let book_mv = lookup_opening_book(&pos);
+        assert!(book_mv.is_some());
+        let nnue_score = evaluate_nnue(&pos);
+        assert!(nnue_score.abs() < 150);
     }
 }
