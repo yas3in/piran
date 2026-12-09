@@ -186,7 +186,7 @@ def classify_distilled_move(
         elif candidate_gap_cp is not None and candidate_gap_cp >= 180 and ep_loss >= 0.10:
             return "miss"
 
-    if is_best or ep_loss <= 0.005:
+    if is_best:
         return "best"
     if ep_loss <= 0.02:
         return "excellent"

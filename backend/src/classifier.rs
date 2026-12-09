@@ -134,6 +134,10 @@ fn finalize_classification(
         _ => {
             if features.is_best_move {
                 ml_prediction == MoveClassification::Best
+            } else if ml_prediction == MoveClassification::Best {
+                // Non-PV1 moves must not be labeled `Best`, otherwise the Best Move
+                // arrow suggests a different move than what was played.
+                false
             } else if features.expected_points_loss >= 0.20 {
                 ml_prediction == MoveClassification::Blunder
             } else if ml_confidence >= 0.55 {
@@ -278,5 +282,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(miss_res.classification, MoveClassification::Miss);
+    }
+
+    #[tokio::test]
+    async fn never_classifies_non_pv1_move_as_best_even_with_zero_ep_loss() {
+        let best_model = Arc::new(FixedMockModel::new(MoveClassification::Best, 0.95));
+        let classifier = HybridClassifier::new(best_model);
+        let res = classifier
+            .classify(&sample_features(0, 0.0, false))
+            .await
+            .unwrap();
+        assert_eq!(res.classification, MoveClassification::Excellent);
     }
 }

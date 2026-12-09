@@ -105,8 +105,6 @@ impl Default for RuleFallbackModel {
 pub fn classify_by_ep_loss(is_best_move: bool, ep_loss: f64) -> (MoveClassification, &'static str) {
     if is_best_move {
         (MoveClassification::Best, "engine_best_move")
-    } else if ep_loss <= 0.005 {
-        (MoveClassification::Best, "ep_loss_within_best_threshold")
     } else if ep_loss <= 0.02 {
         (
             MoveClassification::Excellent,
