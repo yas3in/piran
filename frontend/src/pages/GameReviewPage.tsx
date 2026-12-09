@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Chess } from 'chess.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { piranApi } from '../api/client';
-import { ChessBoardPanel } from '../components/ChessBoardPanel';
+import { CheckStatusBanner, ChessBoardPanel } from '../components/ChessBoardPanel';
 import { CoachCard } from '../components/CoachCard';
 import { EngineAnalysisPanel } from '../components/EngineAnalysisPanel';
 import { EvaluationChart } from '../components/EvaluationChart';
@@ -140,52 +141,67 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     value: 0,
   };
 
+  const positionStatus = useMemo(() => {
+    try {
+      const pos = new Chess(currentFen);
+      return {
+        isCheck: pos.isCheck(),
+        isCheckmate: pos.isCheckmate(),
+        winnerSide: (pos.turn() === 'w' ? 'black' : 'white') as 'white' | 'black',
+      };
+    } catch {
+      return { isCheck: false, isCheckmate: false, winnerSide: 'white' as const };
+    }
+  }, [currentFen]);
+
+  const showJobBanner = Boolean(jobQuery.data && jobQuery.data.status !== 'completed');
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
-      {/* Header + Live Job Progress */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)] px-4 py-3">
-        <div>
-          <h1 className="text-sm font-semibold text-[var(--text-primary)]">
-            {game ? `${game.headers.white} vs ${game.headers.black}` : t.navReview}
-          </h1>
-          {game?.headers.event && (
-            <p className="text-xs text-[var(--text-muted)]">{game.headers.event}</p>
-          )}
-        </div>
-
-        {jobQuery.data && jobQuery.data.status === 'failed' && (
-          <div className="rounded-md bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400">
-            <span className="font-semibold">{t.jobStatuses.failed}: </span>
-            <span className="font-mono" dir="ltr">
-              {jobQuery.data.error_message ?? 'Unknown error'}
-            </span>
-          </div>
-        )}
-
-        {jobQuery.data &&
-          jobQuery.data.status !== 'completed' &&
-          jobQuery.data.status !== 'failed' && (
-          <div className="flex items-center gap-3">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">
-                  {t.jobStatuses[jobQuery.data.status]}
-                </span>
-                <span className="tabular-nums font-mono text-[var(--accent)]">
-                  {jobQuery.data.progress}%
-                </span>
-              </div>
-              <div className="h-1.5 w-36 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                <div
-                  className="h-full bg-[var(--accent)] transition-all duration-300"
-                  style={{ width: `${jobQuery.data.progress}%` }}
-                />
-              </div>
+      {/* Top Status Slot: Check / Checkmate Banner (plus Live Job Progress if running/failed) */}
+      {(showJobBanner || positionStatus.isCheck || positionStatus.isCheckmate) && (
+        <div className="flex flex-col gap-2">
+          {jobQuery.data && jobQuery.data.status === 'failed' && (
+            <div className="rounded-lg bg-rose-500/10 px-4 py-2 text-xs text-rose-400">
+              <span className="font-semibold">{t.jobStatuses.failed}: </span>
+              <span className="font-mono" dir="ltr">
+                {jobQuery.data.error_message ?? 'Unknown error'}
+              </span>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {jobQuery.data &&
+            jobQuery.data.status !== 'completed' &&
+            jobQuery.data.status !== 'failed' && (
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)] px-4 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  <span className="text-xs font-medium text-[var(--text-primary)]">
+                    {t.jobStatuses[jobQuery.data.status]}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-1.5 w-36 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all duration-300"
+                      style={{ width: `${jobQuery.data.progress}%` }}
+                    />
+                  </div>
+                  <span className="tabular-nums font-mono text-xs font-semibold text-[var(--accent)]">
+                    {jobQuery.data.progress}%
+                  </span>
+                </div>
+              </div>
+            )}
+
+          <CheckStatusBanner
+            isCheckmate={positionStatus.isCheckmate}
+            isInCheck={positionStatus.isCheck}
+            winnerSide={positionStatus.winnerSide}
+            t={t}
+          />
+        </div>
+      )}
 
       {/* Main Responsive Layout */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -203,6 +219,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
             selectedPlyIndex={selectedPlyIndex}
             pieceSet={pieceSet}
             boardTheme={boardTheme}
+            showCheckBanner={false}
             t={t}
             onSelectPly={(idx) => setSelectedPlyIndex(Math.max(0, Math.min(totalPlies, idx)))}
             onFlipBoard={flipBoard}

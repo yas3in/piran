@@ -7,6 +7,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Crown,
+  Flag,
   Navigation,
   RefreshCw,
   RotateCcw,
@@ -63,6 +64,7 @@ interface ChessBoardPanelProps {
   pieceSet: PieceSet;
   boardTheme: BoardTheme;
   allowMoveColor?: PlayerColor | 'both' | 'none';
+  showCheckBanner?: boolean;
   t: TranslationBundle;
   onSelectPly: (ply: number) => void;
   onFlipBoard: () => void;
@@ -133,6 +135,44 @@ function squareToCoords(
   return { x: col * 100 + 50, y: row * 100 + 50 };
 }
 
+export function CheckStatusBanner({
+  isCheckmate,
+  isInCheck,
+  winnerSide,
+  t,
+}: {
+  isCheckmate: boolean;
+  isInCheck: boolean;
+  winnerSide: PlayerColor;
+  t: TranslationBundle;
+}) {
+  if (isCheckmate) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-500/15 px-4 py-2.5 text-sm font-semibold text-rose-400">
+        <span className="inline-flex items-center gap-2">
+          <Crown className="h-4 w-4 text-rose-400" />
+          <span>{t.checkmateAlert}</span>
+        </span>
+        <span className="inline-flex items-center gap-2 text-xs font-bold">
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+            <Flag className="h-2.5 w-2.5 fill-current" />
+          </span>
+          {winnerSide === 'white' ? t.whiteWins : t.blackWins}
+        </span>
+      </div>
+    );
+  }
+  if (isInCheck) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg bg-amber-500/15 px-4 py-2 text-sm font-semibold text-amber-400">
+        <AlertTriangle className="h-4 w-4" />
+        <span>{t.checkAlert}</span>
+      </div>
+    );
+  }
+  return null;
+}
+
 export function ChessBoardPanel({
   fen,
   orientation,
@@ -146,6 +186,7 @@ export function ChessBoardPanel({
   pieceSet,
   boardTheme,
   allowMoveColor = 'both',
+  showCheckBanner = true,
   t,
   onSelectPly,
   onFlipBoard,
@@ -174,21 +215,39 @@ export function ChessBoardPanel({
   const isInCheck = chess.isCheck();
   const isCheckmate = chess.isCheckmate();
 
-  // Locate the checked King's square for red glow/pulse effect
-  const checkedKingSquare = useMemo(() => {
-    if (!isInCheck) return null;
-    const targetColor = chess.turn();
+  // Locate checked King and both Kings on checkmate for green/red flags
+  const { checkedKingSquare, winnerKingSquare, loserKingSquare } = useMemo(() => {
+    let checked: Square | null = null;
+    let winnerKing: Square | null = null;
+    let loserKing: Square | null = null;
+    if (!isInCheck && !isCheckmate) {
+      return {
+        checkedKingSquare: checked,
+        winnerKingSquare: winnerKing,
+        loserKingSquare: loserKing,
+      };
+    }
+    const loserColor = chess.turn();
     for (const r of RANKS) {
       for (const f of FILES) {
         const sq = `${f}${r}` as Square;
         const p = chess.get(sq);
-        if (p && p.type === 'k' && p.color === targetColor) {
-          return sq;
+        if (p && p.type === 'k') {
+          if (p.color === loserColor) {
+            if (isInCheck) checked = sq;
+            if (isCheckmate) loserKing = sq;
+          } else if (isCheckmate) {
+            winnerKing = sq;
+          }
         }
       }
     }
-    return null;
-  }, [chess, isInCheck]);
+    return {
+      checkedKingSquare: checked,
+      winnerKingSquare: winnerKing,
+      loserKingSquare: loserKing,
+    };
+  }, [chess, isInCheck, isCheckmate]);
 
   // Play acoustic wooden board sound effects when the board position changes
   useEffect(() => {
@@ -440,6 +499,15 @@ export function ChessBoardPanel({
 
   return (
     <div className="flex flex-col gap-3">
+      {showCheckBanner && (
+        <CheckStatusBanner
+          isCheckmate={isCheckmate}
+          isInCheck={isInCheck}
+          winnerSide={chess.turn() === 'w' ? 'black' : 'white'}
+          t={t}
+        />
+      )}
+
       {/* Board + Eval Bar (Always LTR for chess coordinates) */}
       <div className="flex items-stretch gap-2.5" dir="ltr">
         {/* Vertical Evaluation Bar */}
@@ -569,6 +637,17 @@ export function ChessBoardPanel({
                         className="pointer-events-none relative z-10 h-[84%] w-[84%] select-none object-contain transition-transform duration-150 ease-out active:scale-95"
                       />
                     )}
+
+                    {/* Checkmate King Flags: green for winner, red for loser */}
+                    {isCheckmate && (sq === winnerKingSquare || sq === loserKingSquare) && (
+                      <span
+                        className={`pointer-events-none absolute right-0.5 top-0.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-full text-white shadow-md sm:h-6 sm:w-6 ${
+                          sq === winnerKingSquare ? 'bg-emerald-600' : 'bg-rose-600'
+                        }`}
+                      >
+                        <Flag className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                      </span>
+                    )}
                   </button>
                 );
               }),
@@ -625,24 +704,6 @@ export function ChessBoardPanel({
           )}
         </div>
       </div>
-
-      {/* Check / Checkmate Alert Banner */}
-      {isCheckmate ? (
-        <div className="flex items-center justify-between rounded-md bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-400">
-          <span className="inline-flex items-center gap-2">
-            <Crown className="h-4 w-4 text-rose-400" />
-            <span>{t.checkmateAlert}</span>
-          </span>
-          <span className="text-[11px]">
-            {chess.turn() === 'w' ? t.blackWins : t.whiteWins}
-          </span>
-        </div>
-      ) : isInCheck ? (
-        <div className="flex items-center gap-2 rounded-md bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-400">
-          <AlertTriangle className="h-3.5 w-3.5" />
-          <span>{t.checkAlert}</span>
-        </div>
-      ) : null}
 
       {/* Exploration Banner */}
       {isExploring && (
