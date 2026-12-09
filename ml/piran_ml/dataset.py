@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import random
+from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from .schema import DatasetSample
 
@@ -48,6 +50,107 @@ def deduplicate_samples(samples: list[DatasetSample]) -> list[DatasetSample]:
             seen.add(key)
             unique.append(sample)
     return unique
+
+
+def _relabel_non_pv1_best(ep_loss: float) -> str:
+    if ep_loss <= 0.02:
+        return "excellent"
+    if ep_loss <= 0.05:
+        return "good"
+    if ep_loss <= 0.095:
+        return "inaccuracy"
+    if ep_loss <= 0.20:
+        return "mistake"
+    return "blunder"
+
+
+def audit_and_clean_jsonl(
+    src_path: str | Path,
+    dst_path: str | Path | None = None,
+    deduplicate_positions: bool = False,
+) -> dict[str, Any]:
+    """Audits a labeled JSONL dataset and optionally writes a cleaned copy.
+
+    Fixes legacy `best` labels where `is_best_move` is False, drops malformed rows,
+    deduplicates `(game_id, ply_index)` pairs, and optionally deduplicates
+    repeated `(fen_before, move_uci)` pairs.
+    """
+    src = Path(src_path)
+    seen_keys: set[tuple[str, int]] = set()
+    seen_positions: set[tuple[str | None, str | None]] = set()
+    games: set[str] = set()
+    labels: Counter[str] = Counter()
+
+    total_lines = 0
+    invalid_rows = 0
+    duplicate_keys = 0
+    duplicate_positions = 0
+    relabelled_non_pv1_best = 0
+    kept_rows = 0
+
+    tmp_out = Path(dst_path) if dst_path is not None else None
+    out_fh = None
+    if tmp_out is not None:
+        tmp_out.parent.mkdir(parents=True, exist_ok=True)
+        out_fh = tmp_out.open("w", encoding="utf-8")
+
+    try:
+        with src.open("r", encoding="utf-8") as f:
+            for raw in f:
+                stripped = raw.strip()
+                if not stripped:
+                    continue
+                total_lines += 1
+                try:
+                    obj = json.loads(stripped)
+                    game_id = str(obj["game_id"])
+                    ply_index = int(obj["ply_index"])
+                    features = obj["features"]
+                    label = str(obj["label"])
+                except Exception:
+                    invalid_rows += 1
+                    continue
+
+                key = (game_id, ply_index)
+                if key in seen_keys:
+                    duplicate_keys += 1
+                    continue
+                seen_keys.add(key)
+
+                pos_key = (obj.get("fen_before"), obj.get("move_uci"))
+                if pos_key in seen_positions:
+                    duplicate_positions += 1
+                    if deduplicate_positions:
+                        continue
+                else:
+                    seen_positions.add(pos_key)
+
+                if label == "best" and not bool(features.get("is_best_move", False)):
+                    ep_loss = float(features.get("expected_points_loss", 0.0))
+                    label = _relabel_non_pv1_best(ep_loss)
+                    obj["label"] = label
+                    relabelled_non_pv1_best += 1
+
+                games.add(game_id)
+                labels[label] += 1
+                kept_rows += 1
+                if out_fh is not None:
+                    out_fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    finally:
+        if out_fh is not None:
+            out_fh.close()
+
+    return {
+        "total_lines": total_lines,
+        "kept_rows": kept_rows,
+        "unique_games": len(games),
+        "unique_fen_moves": len(seen_positions),
+        "invalid_rows": invalid_rows,
+        "duplicate_keys": duplicate_keys,
+        "duplicate_positions": duplicate_positions,
+        "relabelled_non_pv1_best": relabelled_non_pv1_best,
+        "label_distribution": dict(sorted(labels.items())),
+    }
 
 
 def split_game_id_sets(

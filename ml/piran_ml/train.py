@@ -15,8 +15,15 @@ import torch
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
 from torch import nn
+import torch.nn.functional as F
 
-from .dataset import label_distribution, load_jsonl, split_by_game, split_game_id_sets
+from .dataset import (
+    audit_and_clean_jsonl,
+    label_distribution,
+    load_jsonl,
+    split_by_game,
+    split_game_id_sets,
+)
 from .model_nn import (
     BOARD_CHANNELS,
     MOVE_VECTOR_DIM,
@@ -29,7 +36,88 @@ from .model_nn import (
 )
 from .schema import DatasetSample, FEATURE_SCHEMA_VERSION, FeatureVector, MOVE_CLASSES
 
-DEFAULT_ARTIFACT_VERSION = "2.0.0"
+DEFAULT_ARTIFACT_VERSION = "2.2.0"
+ENGINE_FEATURE_START_IDX = 10
+
+
+class FocalLoss(nn.Module):
+    """Multi-class Focal Loss with optional class weights for rare move classes."""
+
+    def __init__(
+        self,
+        weight: torch.Tensor | None = None,
+        gamma: float = 2.0,
+        label_smoothing: float = 0.02,
+    ) -> None:
+        super().__init__()
+        self.weight = weight
+        self.gamma = gamma
+        self.label_smoothing = label_smoothing
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        ce = F.cross_entropy(
+            logits,
+            targets,
+            weight=self.weight,
+            reduction="none",
+            label_smoothing=self.label_smoothing,
+        )
+        probs = F.softmax(logits, dim=1)
+        pt = probs.gather(1, targets.unsqueeze(1)).squeeze(1).clamp(min=1e-6, max=1.0)
+        focal_factor = (1.0 - pt).pow(self.gamma)
+        return (focal_factor * ce).mean()
+
+
+def _apply_feature_mode(tab: np.ndarray, feature_mode: Literal["hybrid", "position_only"]) -> np.ndarray:
+    if feature_mode == "position_only" and tab.shape[1] > ENGINE_FEATURE_START_IDX:
+        masked = tab.copy()
+        masked[:, ENGINE_FEATURE_START_IDX:] = 0.0
+        return masked
+    return tab
+
+
+def _export_portable_artifacts(
+    model: nn.Module,
+    out_dir: Path,
+    verbose: bool = False,
+) -> dict[str, bool]:
+    model.eval()
+    cpu_model = copy.deepcopy(model).cpu().eval()
+    b_ex = torch.zeros((1, BOARD_CHANNELS, 8, 8), dtype=torch.float32)
+    m_ex = torch.zeros((1, MOVE_VECTOR_DIM), dtype=torch.float32)
+    x_ex = torch.zeros((1, TABULAR_DIM), dtype=torch.float32)
+
+    exported = {"torchscript": False, "onnx": False}
+    try:
+        traced = torch.jit.trace(cpu_model, (b_ex, m_ex, x_ex))
+        traced.save(str(out_dir / "model.torchscript.pt"))
+        exported["torchscript"] = True
+    except Exception as exc:
+        if verbose:
+            print(f"TorchScript export skipped: {exc}", flush=True)
+
+    try:
+        import onnx  # noqa: F401
+
+        torch.onnx.export(
+            cpu_model,
+            (b_ex, m_ex, x_ex),
+            str(out_dir / "model.onnx"),
+            input_names=["board_planes", "move_vec", "tabular_features"],
+            output_names=["logits"],
+            dynamic_axes={
+                "board_planes": {0: "batch"},
+                "move_vec": {0: "batch"},
+                "tabular_features": {0: "batch"},
+                "logits": {0: "batch"},
+            },
+            opset_version=17,
+        )
+        exported["onnx"] = True
+    except Exception as exc:
+        if verbose:
+            print(f"ONNX export skipped (onnx package optional): {exc}", flush=True)
+    return exported
 
 
 def _compute_class_weights(labels: np.ndarray, num_classes: int) -> torch.Tensor:
@@ -40,7 +128,7 @@ def _compute_class_weights(labels: np.ndarray, num_classes: int) -> torch.Tensor
     if np.any(present):
         n_present = float(np.sum(present))
         raw = np.sqrt(total / np.maximum(1.0, n_present * counts))
-        weights[present] = np.clip(raw[present], 0.5, 6.0).astype(np.float32)
+        weights[present] = np.clip(raw[present], 0.5, 10.0).astype(np.float32)
     return torch.from_numpy(weights)
 
 
@@ -62,11 +150,18 @@ def _train_neural_from_arrays(
     epochs: int,
     batch_size: int,
     lr: float,
+    loss_mode: Literal["focal", "ce"] = "focal",
+    focal_gamma: float = 2.0,
+    feature_mode: Literal["hybrid", "position_only"] = "hybrid",
     verbose: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any], Path]:
     torch.manual_seed(seed)
     np.random.seed(seed)
     torch.set_num_threads(max(1, min(4, os.cpu_count() or 4)))
+
+    tr_tab = _apply_feature_mode(tr_tab, feature_mode)
+    va_tab = _apply_feature_mode(va_tab, feature_mode)
+    ev_tab = _apply_feature_mode(ev_tab, feature_mode)
 
     feat_mean = tr_tab.mean(axis=0).astype(np.float32)
     raw_std = tr_tab.std(axis=0)
@@ -81,7 +176,11 @@ def _train_neural_from_arrays(
     param_count = count_parameters(model)
 
     class_weights = _compute_class_weights(tr_y, len(MOVE_CLASSES)).to(device)
-    criterion = nn.CrossEntropyLoss(weight=class_weights)
+    criterion: nn.Module = (
+        FocalLoss(weight=class_weights, gamma=focal_gamma, label_smoothing=0.02)
+        if loss_mode == "focal"
+        else nn.CrossEntropyLoss(weight=class_weights)
+    )
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
 
@@ -165,9 +264,11 @@ def _train_neural_from_arrays(
             "feat_mean": feat_mean,
             "feat_std": feat_std,
             "parameter_count": param_count,
+            "feature_mode": feature_mode,
         },
         model_path,
     )
+    exported = _export_portable_artifacts(model, out_dir, verbose=verbose)
 
     hyperparams = {
         "algorithm": "PiranChessNetV2 (Board CNN + Residual Fusion)",
@@ -178,6 +279,11 @@ def _train_neural_from_arrays(
         "epochs": epochs,
         "batch_size": batch_size,
         "learning_rate": lr,
+        "loss": loss_mode,
+        "focal_gamma": focal_gamma if loss_mode == "focal" else 0.0,
+        "feature_mode": feature_mode,
+        "torchscript_exported": exported["torchscript"],
+        "onnx_exported": exported["onnx"],
         "best_val_macro_f1": round(best_val_f1, 4),
         "device": str(device),
         "random_state": seed,
@@ -280,6 +386,9 @@ def train_and_evaluate(
     epochs: int = 18,
     batch_size: int = 512,
     lr: float = 8e-4,
+    loss_mode: Literal["focal", "ce"] = "focal",
+    focal_gamma: float = 2.0,
+    feature_mode: Literal["hybrid", "position_only"] = "hybrid",
 ) -> dict[str, Any]:
     if len(samples) < 10:
         raise ValueError("At least 10 labeled samples are required to train")
@@ -306,6 +415,9 @@ def train_and_evaluate(
             epochs=epochs,
             batch_size=batch_size,
             lr=lr,
+            loss_mode=loss_mode,
+            focal_gamma=focal_gamma,
+            feature_mode=feature_mode,
             verbose=False,
         )
         model_id = "piran-chessnet-v2"
@@ -346,6 +458,9 @@ def train_nn_streaming(
     epochs: int = 18,
     batch_size: int = 512,
     lr: float = 8e-4,
+    loss_mode: Literal["focal", "ce"] = "focal",
+    focal_gamma: float = 2.0,
+    feature_mode: Literal["hybrid", "position_only"] = "hybrid",
 ) -> dict[str, Any]:
     """Two-pass streaming JSONL loader keeping RAM < 300 MB for large datasets."""
     path = Path(dataset_path)
@@ -458,6 +573,9 @@ def train_nn_streaming(
         epochs=epochs,
         batch_size=batch_size,
         lr=lr,
+        loss_mode=loss_mode,
+        focal_gamma=focal_gamma,
+        feature_mode=feature_mode,
         verbose=True,
     )
 
@@ -485,7 +603,26 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=18, help="Training epochs for neural network")
     parser.add_argument("--batch-size", type=int, default=512, help="Mini-batch size")
     parser.add_argument("--lr", type=float, default=8e-4, help="AdamW learning rate")
+    parser.add_argument("--loss", choices=("focal", "ce"), default="focal", help="Loss function")
+    parser.add_argument("--focal-gamma", type=float, default=2.0, help="Focal loss focusing gamma")
+    parser.add_argument(
+        "--feature-mode",
+        choices=("hybrid", "position_only"),
+        default="hybrid",
+        help="Include engine features (hybrid) or mask them for leakage ablation (position_only)",
+    )
+    parser.add_argument(
+        "--clean-dataset",
+        action="store_true",
+        help="Audit and fix legacy non-PV1 Best labels in-place before training",
+    )
     args = parser.parse_args()
+
+    if args.clean_dataset:
+        cleaned_tmp = Path(args.dataset).with_suffix(".cleaned.jsonl")
+        report = audit_and_clean_jsonl(args.dataset, dst_path=cleaned_tmp)
+        cleaned_tmp.replace(Path(args.dataset))
+        print(f"Dataset cleaned: {json.dumps(report)}", flush=True)
 
     if args.model_type == "nn":
         meta = train_nn_streaming(
@@ -496,6 +633,9 @@ def main() -> None:
             epochs=args.epochs,
             batch_size=args.batch_size,
             lr=args.lr,
+            loss_mode=args.loss,
+            focal_gamma=args.focal_gamma,
+            feature_mode=args.feature_mode,
         )
     else:
         samples = load_jsonl(args.dataset)
@@ -505,6 +645,9 @@ def main() -> None:
             version=args.version,
             dataset_version=args.dataset_version,
             model_type=args.model_type,
+            loss_mode=args.loss,
+            focal_gamma=args.focal_gamma,
+            feature_mode=args.feature_mode,
         )
     print(json.dumps(meta["metrics"], indent=2))
 

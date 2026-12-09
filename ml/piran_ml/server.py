@@ -47,6 +47,7 @@ def _load_artifact(resolved_dir: Path) -> tuple[str | None, Any, dict[str, Any]]
             "classes": classes,
             "feat_mean": np.asarray(ckpt["feat_mean"], dtype=np.float32),
             "feat_std": np.asarray(ckpt["feat_std"], dtype=np.float32),
+            "feature_mode": str(ckpt.get("feature_mode", "hybrid")),
         }
         return "nn", bundle, metadata
 
@@ -100,6 +101,9 @@ def create_app(artifact_dir: str | Path | None = None) -> FastAPI:
         if state["kind"] == "nn":
             board_t = torch.from_numpy(encode_fen_planes(req.fen_before)).unsqueeze(0)
             move_t = torch.from_numpy(encode_move_vector(req.move_uci)).unsqueeze(0)
+            if model_obj.get("feature_mode") == "position_only" and tab_row.shape[1] > 10:
+                tab_row = tab_row.copy()
+                tab_row[:, 10:] = 0.0
             tab_norm = (tab_row - model_obj["feat_mean"]) / model_obj["feat_std"]
             tab_t = torch.from_numpy(tab_norm)
             with torch.no_grad():
