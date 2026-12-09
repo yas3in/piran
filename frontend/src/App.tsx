@@ -38,12 +38,12 @@ export function App() {
       {/* Top Bar */}
       <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 shadow-[0_1px_12px_rgba(35,41,49,0.06)] backdrop-blur dark:shadow-[0_1px_12px_rgba(0,0,0,0.28)]">
         <div className="h-1 w-full bg-[#76453B]" />
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
           {/* Brand Logo */}
           <button
             type="button"
             onClick={() => setPage('dashboard')}
-            className="flex shrink-0 items-center gap-2 text-start transition-opacity hover:opacity-85"
+            className="order-1 flex shrink-0 items-center gap-2 text-start transition-opacity hover:opacity-85"
           >
             <span className="inline-flex items-center rounded-md bg-[#232931] px-2.5 py-1 dark:bg-transparent dark:p-0">
               <img
@@ -55,7 +55,7 @@ export function App() {
           </button>
 
           {/* Centered Primary Nav */}
-          <nav className="flex items-center gap-4 overflow-x-auto sm:gap-7">
+          <nav className="order-3 flex w-full flex-wrap items-center justify-center gap-5 md:order-2 md:w-auto md:flex-nowrap md:gap-7">
             {navItems.map((item) => {
               const isActive = page === item.id;
               return (
@@ -64,7 +64,7 @@ export function App() {
                   type="button"
                   disabled={item.disabled}
                   onClick={() => setPage(item.id)}
-                  className={`relative shrink-0 py-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-35 sm:text-[13px] ${
+                  className={`relative shrink-0 py-2 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-35 sm:text-[13px] ${
                     isActive
                       ? 'font-semibold text-[#76453B] dark:text-[#4f9184]'
                       : 'text-[var(--text-primary)]/80 hover:text-[#76453B] dark:hover:text-[#F8FAE5]'
@@ -72,7 +72,7 @@ export function App() {
                 >
                   {item.label}
                   {isActive && (
-                    <span className="absolute inset-x-0 -bottom-0.5 h-0.5 rounded-full bg-[#76453B] dark:bg-[#4f9184]" />
+                    <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#76453B] dark:bg-[#4f9184]" />
                   )}
                 </button>
               );
@@ -80,7 +80,7 @@ export function App() {
           </nav>
 
           {/* Language, GitHub & Theme Controls */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="order-2 flex shrink-0 items-center gap-2 md:order-3">
             <div
               role="group"
               aria-label="Language"
