@@ -29,55 +29,55 @@ export function classificationVisual(c: MoveClassification): ClassificationVisua
   switch (c) {
     case 'brilliant':
       return {
-        badgeClass: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+        badgeClass: 'bg-cyan-500/15 text-cyan-400',
         dotClass: 'bg-cyan-400',
         symbol: '!!',
       };
     case 'great':
       return {
-        badgeClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+        badgeClass: 'bg-sky-500/15 text-sky-400',
         dotClass: 'bg-sky-400',
         symbol: '!',
       };
     case 'best':
       return {
-        badgeClass: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
+        badgeClass: 'bg-emerald-500/15 text-emerald-500',
         dotClass: 'bg-emerald-500',
         symbol: '★',
       };
     case 'excellent':
       return {
-        badgeClass: 'bg-teal-500/15 text-teal-400 border-teal-500/30',
+        badgeClass: 'bg-teal-500/15 text-teal-400',
         dotClass: 'bg-teal-400',
         symbol: '✓',
       };
     case 'good':
       return {
-        badgeClass: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
+        badgeClass: 'bg-slate-500/15 text-slate-400',
         dotClass: 'bg-slate-400',
         symbol: '•',
       };
     case 'inaccuracy':
       return {
-        badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        badgeClass: 'bg-amber-500/15 text-amber-400',
         dotClass: 'bg-amber-400',
         symbol: '?!',
       };
     case 'mistake':
       return {
-        badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+        badgeClass: 'bg-orange-500/15 text-orange-400',
         dotClass: 'bg-orange-400',
         symbol: '?',
       };
     case 'blunder':
       return {
-        badgeClass: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        badgeClass: 'bg-rose-500/15 text-rose-400',
         dotClass: 'bg-rose-500',
         symbol: '??',
       };
     case 'miss':
       return {
-        badgeClass: 'bg-red-500/15 text-red-400 border-red-500/30',
+        badgeClass: 'bg-red-500/15 text-red-400',
         dotClass: 'bg-red-400',
         symbol: '×',
       };

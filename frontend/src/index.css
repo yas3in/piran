@@ -5,7 +5,7 @@
     --bg-canvas: #F8FAE5;
     --bg-surface: #ffffff;
     --bg-subtle: #ede3ca;
-    --border-hairline: #B19470;
+    --border-hairline: transparent;
     --text-primary: #232931;
     --text-secondary: #76453B;
     --text-muted: #76453B;
@@ -17,7 +17,7 @@
     --bg-canvas: #232931;
     --bg-surface: #2c333d;
     --bg-subtle: #3d2b27;
-    --border-hairline: #76453B;
+    --border-hairline: transparent;
     --text-primary: #F8FAE5;
     --text-secondary: #B19470;
     --text-muted: #cbb494;

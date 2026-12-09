@@ -243,7 +243,7 @@ export function ChessBoardPanel({
       {/* Board + Eval Bar (Always LTR for chess coordinates) */}
       <div className="flex items-stretch gap-2.5" dir="ltr">
         {/* Vertical Evaluation Bar */}
-        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#232931]">
+        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md bg-[#232931]">
           <div
             className="mt-auto w-full bg-[#fffcfc] transition-all duration-300"
             style={{ height: `${whiteBarPct}%` }}
@@ -258,7 +258,7 @@ export function ChessBoardPanel({
         </div>
 
         {/* 8x8 Chessboard */}
-        <div className="relative aspect-square w-full max-w-[520px] select-none overflow-hidden rounded-lg border border-[var(--border-hairline)] shadow-sm">
+        <div className="relative aspect-square w-full max-w-[520px] select-none overflow-hidden rounded-lg shadow-md">
           <div className="grid h-full w-full grid-cols-8 grid-rows-8">
             {orderedRanks.map((rank, rIdx) =>
               orderedFiles.map((file, fIdx) => {
@@ -333,7 +333,7 @@ export function ChessBoardPanel({
                       <span
                         className={`pointer-events-none absolute rounded-full ${
                           piece
-                            ? 'h-[82%] w-[82%] border-4 border-black/35'
+                            ? 'h-[82%] w-[82%] ring-4 ring-inset ring-black/35'
                             : 'h-3 w-3 bg-black/25'
                         }`}
                       />
@@ -391,7 +391,7 @@ export function ChessBoardPanel({
 
       {/* Check / Checkmate Alert Banner */}
       {isCheckmate ? (
-        <div className="flex items-center justify-between rounded-md border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-400">
+        <div className="flex items-center justify-between rounded-md bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-400">
           <span className="inline-flex items-center gap-2">
             <Crown className="h-4 w-4 text-rose-400" />
             <span>{t.checkmateAlert}</span>
@@ -401,7 +401,7 @@ export function ChessBoardPanel({
           </span>
         </div>
       ) : isInCheck ? (
-        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-400">
+        <div className="flex items-center gap-2 rounded-md bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-400">
           <AlertTriangle className="h-3.5 w-3.5" />
           <span>{t.checkAlert}</span>
         </div>
@@ -409,7 +409,7 @@ export function ChessBoardPanel({
 
       {/* Exploration Banner */}
       {isExploring && (
-        <div className="flex items-center justify-between rounded-md border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1.5 text-xs">
+        <div className="flex items-center justify-between rounded-md bg-[var(--accent-soft)] px-3 py-1.5 text-xs">
           <span className="font-medium text-[var(--accent)]">{t.exploringLine}</span>
           <button
             type="button"
@@ -423,7 +423,7 @@ export function ChessBoardPanel({
       )}
 
       {/* Navigation & Board Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 py-2">
         <div className="flex items-center gap-1" dir="ltr">
           <button
             type="button"
@@ -471,7 +471,7 @@ export function ChessBoardPanel({
             aria-label={t.pieceSetLabel}
             value={pieceSet}
             onChange={(e) => onChangePieceSet(e.target.value as PieceSet)}
-            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+            className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
           >
             {PIECE_SETS.map((set) => (
               <option key={set} value={set}>
@@ -484,7 +484,7 @@ export function ChessBoardPanel({
             aria-label={t.boardThemeLabel}
             value={boardTheme}
             onChange={(e) => onChangeBoardTheme(e.target.value as BoardTheme)}
-            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+            className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
           >
             {(Object.keys(BOARD_PALETTES) as BoardTheme[]).map((themeKey) => (
               <option key={themeKey} value={themeKey}>
@@ -496,10 +496,10 @@ export function ChessBoardPanel({
           <button
             type="button"
             onClick={onToggleBestMoveArrow}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
               showBestMoveArrow
-                ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
             }`}
           >
             <Navigation className="h-3.5 w-3.5" />
@@ -510,7 +510,7 @@ export function ChessBoardPanel({
             onClick={toggleSound}
             title={soundEnabled ? t.soundOn : t.soundOff}
             aria-label={soundEnabled ? t.soundOn : t.soundOff}
-            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-subtle)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
           >
             {soundEnabled ? (
               <Volume2 className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -522,7 +522,7 @@ export function ChessBoardPanel({
           <button
             type="button"
             onClick={onFlipBoard}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             {t.flipBoard}

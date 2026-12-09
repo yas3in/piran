@@ -388,16 +388,16 @@ export function PlayPage({ t }: PlayPageProps) {
                 key={c.id}
                 type="button"
                 onClick={() => setSelectedCoachId(c.id)}
-                className={`flex items-center gap-3.5 rounded-lg border p-3.5 text-start transition-colors ${
+                className={`flex items-center gap-3.5 rounded-lg p-3.5 text-start transition-colors ${
                   isSelected
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
+                    ? 'bg-[var(--accent-soft)] shadow-xs'
+                    : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
                 <img
                   src={c.avatar}
                   alt={c.name[locale]}
-                  className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--border-hairline)] bg-white object-cover"
+                  className="h-14 w-14 shrink-0 rounded-full bg-white object-cover shadow-xs"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -416,13 +416,13 @@ export function PlayPage({ t }: PlayPageProps) {
         </div>
 
         {/* Color, Time Control & Start Match Card */}
-        <div className="flex flex-col gap-4 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="flex flex-col gap-4 rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <img
                 src={coach.avatar}
                 alt={coach.name[locale]}
-                className="h-12 w-12 rounded-full border border-[var(--accent)] bg-white object-cover"
+                className="h-12 w-12 rounded-full bg-white object-cover shadow-xs"
               />
               <div>
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
@@ -436,10 +436,10 @@ export function PlayPage({ t }: PlayPageProps) {
               <button
                 type="button"
                 onClick={() => setColorPreference('white')}
-                className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
+                className={`rounded-md px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'white'
-                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
                 }`}
               >
                 {t.playAsWhite}
@@ -447,10 +447,10 @@ export function PlayPage({ t }: PlayPageProps) {
               <button
                 type="button"
                 onClick={() => setColorPreference('black')}
-                className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
+                className={`rounded-md px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'black'
-                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
                 }`}
               >
                 {t.playAsBlack}
@@ -458,10 +458,10 @@ export function PlayPage({ t }: PlayPageProps) {
               <button
                 type="button"
                 onClick={() => setColorPreference('random')}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-2 text-xs font-medium ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'random'
-                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
                 }`}
               >
                 <Shuffle className="h-3.5 w-3.5" />
@@ -478,7 +478,7 @@ export function PlayPage({ t }: PlayPageProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
+          <div className="flex flex-wrap items-center gap-2 pt-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
               <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
               {t.timeControlLabel}:
@@ -496,10 +496,10 @@ export function PlayPage({ t }: PlayPageProps) {
                   key={tc.id}
                   type="button"
                   onClick={() => setTimeControlId(tc.id)}
-                  className={`rounded-md border px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
+                  className={`rounded-md px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
                     isSelected
-                      ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
                   }`}
                 >
                   {label}
@@ -516,12 +516,12 @@ export function PlayPage({ t }: PlayPageProps) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
       {/* Compact Match Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)] px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setInMatch(false)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {t.changeOpponent}
@@ -536,10 +536,10 @@ export function PlayPage({ t }: PlayPageProps) {
             type="button"
             disabled={isGameOver}
             onClick={handleResign}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
               confirmResign
-                ? 'border-rose-500 bg-rose-500 text-white'
-                : 'border-rose-500/40 text-rose-400 hover:bg-rose-500/10'
+                ? 'bg-rose-500 text-white'
+                : 'bg-rose-500/12 text-rose-400 hover:bg-rose-500/20'
             }`}
           >
             <Flag className="h-3.5 w-3.5" />
@@ -599,20 +599,20 @@ export function PlayPage({ t }: PlayPageProps) {
                 return (
                   <div
                     key={side}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 transition-colors ${
+                    className={`flex items-center justify-between rounded-lg px-3.5 py-2.5 transition-colors ${
                       isTurn
                         ? isLow
-                          ? 'border-rose-500/60 bg-rose-500/10'
-                          : 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
+                          ? 'bg-rose-500/15'
+                          : 'bg-[var(--accent-soft)]'
+                        : 'bg-[var(--bg-surface)]'
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className={`h-3 w-3 rounded-full border ${
+                        className={`h-3 w-3 rounded-full ${
                           side === 'white'
-                            ? 'border-neutral-400 bg-white'
-                            : 'border-neutral-600 bg-neutral-900'
+                            ? 'bg-[#F8FAE5] shadow-xs'
+                            : 'bg-[#1b2026]'
                         }`}
                       />
                       <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -639,7 +639,7 @@ export function PlayPage({ t }: PlayPageProps) {
 
           {/* Game Result Banner */}
           {gameResult && (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-center text-xs font-semibold text-emerald-400">
+            <div className="rounded-lg bg-emerald-500/15 px-4 py-2.5 text-center text-xs font-semibold text-emerald-400">
               {gameResult.reason === 'resign' && (
                 <>
                   {t.resignedMessage} ·{' '}
@@ -660,12 +660,12 @@ export function PlayPage({ t }: PlayPageProps) {
           )}
 
           {/* Live Coach Bubble */}
-          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+          <div className="rounded-lg bg-[var(--bg-surface)] p-4">
             <div className="flex items-start gap-3">
               <img
                 src={coach.avatar}
                 alt={coach.name[locale]}
-                className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--accent)]/60 bg-white object-cover"
+                className="h-14 w-14 shrink-0 rounded-full bg-white object-cover shadow-xs"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
@@ -678,7 +678,7 @@ export function PlayPage({ t }: PlayPageProps) {
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">{coach.title[locale]}</div>
 
-                <div className="mt-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]">
+                <div className="mt-2.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]">
                   {botMutation.isPending ? (
                     <span className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
@@ -690,7 +690,7 @@ export function PlayPage({ t }: PlayPageProps) {
                 </div>
 
                 {botError && (
-                  <div className="mt-2 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-400">
+                  <div className="mt-2 rounded bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-400">
                     {botError}
                   </div>
                 )}
@@ -699,8 +699,8 @@ export function PlayPage({ t }: PlayPageProps) {
           </div>
 
           {/* Live Move List + Analyze Button */}
-          <div className="flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+          <div className="flex flex-col rounded-lg bg-[var(--bg-surface)] p-4">
+            <div className="flex items-center justify-between pb-2.5">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {t.moveListTitle}
               </h3>

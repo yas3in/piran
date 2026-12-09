@@ -34,7 +34,7 @@ export function EvaluationChart({
   }));
 
   return (
-    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+    <div className="rounded-lg bg-[var(--bg-surface)] p-3">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-semibold text-[var(--text-primary)]">
           {t.evaluationChartTitle}
@@ -63,15 +63,16 @@ export function EvaluationChart({
             </defs>
             <XAxis dataKey="ply" hide />
             <YAxis domain={[-8, 8]} hide />
-            <ReferenceLine y={0} stroke="var(--border-hairline)" strokeDasharray="3 3" />
+            <ReferenceLine y={0} stroke="#B19470" strokeOpacity={0.35} strokeDasharray="3 3" />
             {selectedPlyIndex > 0 && (
               <ReferenceLine x={selectedPlyIndex} stroke="var(--accent)" strokeWidth={1.5} />
             )}
             <Tooltip
               contentStyle={{
                 backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '6px',
+                border: 'none',
+                boxShadow: '0 8px 20px rgba(0, 0, 0, 0.16)',
+                borderRadius: '8px',
                 fontSize: '12px',
               }}
               formatter={(value: number) => [`${value > 0 ? '+' : ''}${value.toFixed(2)}`, 'Eval']}

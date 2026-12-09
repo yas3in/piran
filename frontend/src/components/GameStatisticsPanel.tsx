@@ -28,14 +28,14 @@ export function GameStatisticsPanel({
   t,
 }: GameStatisticsPanelProps) {
   return (
-    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+    <div className="rounded-lg bg-[var(--bg-surface)] p-4">
       <h3 className="text-xs font-semibold text-[var(--text-primary)]">
         {t.gameStatisticsTitle}
       </h3>
 
       {/* Accuracy Cards */}
       <div className="mt-3 grid grid-cols-2 gap-2.5">
-        <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5">
+        <div className="rounded-md bg-[var(--bg-subtle)] p-2.5">
           <div className="truncate text-[11px] text-[var(--text-muted)]">
             {t.white} · {whitePlayer}
           </div>
@@ -44,7 +44,7 @@ export function GameStatisticsPanel({
           </div>
         </div>
 
-        <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5">
+        <div className="rounded-md bg-[var(--bg-subtle)] p-2.5">
           <div className="truncate text-[11px] text-[var(--text-muted)]">
             {t.black} · {blackPlayer}
           </div>
@@ -55,7 +55,7 @@ export function GameStatisticsPanel({
       </div>
 
       {/* Per-Class Breakdown */}
-      <div className="mt-3 divide-y divide-[var(--border-hairline)]/50 text-xs">
+      <div className="mt-3 space-y-1 text-xs">
         {DISPLAY_CLASSES.map((cls) => {
           const visual = classificationVisual(cls);
           const whiteVal = report.white_counts[cls];

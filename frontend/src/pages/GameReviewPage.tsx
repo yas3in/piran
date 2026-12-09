@@ -143,7 +143,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
       {/* Header + Live Job Progress */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)] px-4 py-3">
         <div>
           <h1 className="text-sm font-semibold text-[var(--text-primary)]">
             {game ? `${game.headers.white} vs ${game.headers.black}` : t.navReview}
@@ -154,7 +154,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
         </div>
 
         {jobQuery.data && jobQuery.data.status === 'failed' && (
-          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400">
+          <div className="rounded-md bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400">
             <span className="font-semibold">{t.jobStatuses.failed}: </span>
             <span className="font-mono" dir="ltr">
               {jobQuery.data.error_message ?? 'Unknown error'}
@@ -214,7 +214,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
           />
 
           {/* Mobile Tab Switcher */}
-          <div className="flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 lg:hidden">
+          <div className="flex rounded-lg bg-[var(--bg-surface)] p-1 lg:hidden">
             {(['moves', 'engine', 'stats'] as const).map((tab) => (
               <button
                 key={tab}

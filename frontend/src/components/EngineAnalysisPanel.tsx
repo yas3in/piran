@@ -18,7 +18,7 @@ export function EngineAnalysisPanel({
 }: EngineAnalysisPanelProps) {
   if (!ply) {
     return (
-      <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+      <div className="rounded-lg bg-[var(--bg-surface)] p-4">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold text-[var(--text-primary)]">
             {t.engineAnalysisTitle}
@@ -36,8 +36,8 @@ export function EngineAnalysisPanel({
   const visual = classificationVisual(classification.classification);
 
   return (
-    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
+    <div className="rounded-lg bg-[var(--bg-surface)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
         <div className="flex items-center gap-2">
           <Cpu className="h-4 w-4 text-[var(--accent)]" />
           <h3 className="text-xs font-semibold text-[var(--text-primary)]">
@@ -81,11 +81,11 @@ export function EngineAnalysisPanel({
       </div>
 
       {/* Classification + ML Prediction */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] px-3 py-2">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--bg-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-secondary)]">{t.classificationLabel}:</span>
           <span
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold ${visual.badgeClass}`}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${visual.badgeClass}`}
           >
             <span>{visual.symbol}</span>
             <span>{t.classifications[classification.classification]}</span>
@@ -133,7 +133,7 @@ export function EngineAnalysisPanel({
           {classification.reasons.map((r) => (
             <span
               key={`${r.source}-${r.code}`}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
+              className="inline-flex items-center gap-1 rounded bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
               dir="ltr"
             >
               <span className="font-semibold text-[var(--accent)]">{r.source}:</span>
