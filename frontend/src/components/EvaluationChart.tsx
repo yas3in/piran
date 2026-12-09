@@ -57,15 +57,15 @@ export function EvaluationChart({
           >
             <defs>
               <linearGradient id="piranEvalGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ca3e47" stopOpacity={0.25} />
-                <stop offset="100%" stopColor="#ca3e47" stopOpacity={0} />
+                <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.25} />
+                <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
               </linearGradient>
             </defs>
             <XAxis dataKey="ply" hide />
             <YAxis domain={[-8, 8]} hide />
             <ReferenceLine y={0} stroke="var(--border-hairline)" strokeDasharray="3 3" />
             {selectedPlyIndex > 0 && (
-              <ReferenceLine x={selectedPlyIndex} stroke="#ca3e47" strokeWidth={1.5} />
+              <ReferenceLine x={selectedPlyIndex} stroke="var(--accent)" strokeWidth={1.5} />
             )}
             <Tooltip
               contentStyle={{
@@ -80,7 +80,7 @@ export function EvaluationChart({
             <Area
               type="monotone"
               dataKey="pawns"
-              stroke="#ca3e47"
+              stroke="var(--accent)"
               strokeWidth={1.75}
               fill="url(#piranEvalGradient)"
               isAnimationActive={false}

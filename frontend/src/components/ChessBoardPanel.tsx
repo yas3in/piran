@@ -243,7 +243,7 @@ export function ChessBoardPanel({
       {/* Board + Eval Bar (Always LTR for chess coordinates) */}
       <div className="flex items-stretch gap-2.5" dir="ltr">
         {/* Vertical Evaluation Bar */}
-        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#313131]">
+        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#232931]">
           <div
             className="mt-auto w-full bg-[#fffcfc] transition-all duration-300"
             style={{ height: `${whiteBarPct}%` }}

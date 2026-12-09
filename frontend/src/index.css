@@ -2,27 +2,27 @@
 
 @layer base {
   :root {
-    --bg-canvas: #f7f8fa;
+    --bg-canvas: #F8FAE5;
     --bg-surface: #ffffff;
-    --bg-subtle: #f1f3f6;
-    --border-hairline: #e2e5ea;
-    --text-primary: #111827;
-    --text-secondary: #4b5563;
-    --text-muted: #6b7280;
-    --accent: #ca3e47;
-    --accent-soft: rgba(202, 62, 71, 0.11);
+    --bg-subtle: #efebd4;
+    --border-hairline: #d6cba8;
+    --text-primary: #2d1f1b;
+    --text-secondary: #5c4036;
+    --text-muted: #76453B;
+    --accent: #43766C;
+    --accent-soft: rgba(67, 118, 108, 0.14);
   }
 
   .dark {
-    --bg-canvas: #313131;
-    --bg-surface: #414141;
-    --bg-subtle: #525252;
-    --border-hairline: #525252;
-    --text-primary: #f5f5f5;
-    --text-secondary: #d4d4d4;
-    --text-muted: #a3a3a3;
-    --accent: #ca3e47;
-    --accent-soft: rgba(202, 62, 71, 0.18);
+    --bg-canvas: #232931;
+    --bg-surface: #2c333d;
+    --bg-subtle: #363f4b;
+    --border-hairline: rgba(177, 148, 112, 0.25);
+    --text-primary: #F8FAE5;
+    --text-secondary: #d7d4c4;
+    --text-muted: #B19470;
+    --accent: #4f8c80;
+    --accent-soft: rgba(67, 118, 108, 0.24);
   }
 
   body {
