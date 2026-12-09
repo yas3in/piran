@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Chess } from 'chess.js';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { piranApi } from '../api/client';
-import { CheckStatusBanner, ChessBoardPanel } from '../components/ChessBoardPanel';
+import { ChessBoardPanel } from '../components/ChessBoardPanel';
 import { CoachCard } from '../components/CoachCard';
 import { EngineAnalysisPanel } from '../components/EngineAnalysisPanel';
 import { EvaluationChart } from '../components/EvaluationChart';
@@ -142,25 +141,12 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     value: 0,
   };
 
-  const positionStatus = useMemo(() => {
-    try {
-      const pos = new Chess(currentFen);
-      return {
-        isCheck: pos.isCheck(),
-        isCheckmate: pos.isCheckmate(),
-        winnerSide: (pos.turn() === 'w' ? 'black' : 'white') as 'white' | 'black',
-      };
-    } catch {
-      return { isCheck: false, isCheckmate: false, winnerSide: 'white' as const };
-    }
-  }, [currentFen]);
-
   const showJobBanner = Boolean(jobQuery.data && jobQuery.data.status !== 'completed');
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
-      {/* Top Status Slot: Check / Checkmate Banner (plus Live Job Progress if running/failed) */}
-      {(showJobBanner || positionStatus.isCheck || positionStatus.isCheckmate) && (
+      {/* Live Job Progress or Error Banner (only visible while analyzing or failed) */}
+      {showJobBanner && (
         <div className="flex flex-col gap-2">
           {jobQuery.data && jobQuery.data.status === 'failed' && (
             <div className="rounded-lg bg-rose-500/10 px-4 py-2 text-xs text-rose-400">
@@ -194,13 +180,6 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
                 </div>
               </div>
             )}
-
-          <CheckStatusBanner
-            isCheckmate={positionStatus.isCheckmate}
-            isInCheck={positionStatus.isCheck}
-            winnerSide={positionStatus.winnerSide}
-            t={t}
-          />
         </div>
       )}
 
@@ -220,7 +199,6 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
             selectedPlyIndex={selectedPlyIndex}
             pieceSet={pieceSet}
             boardTheme={boardTheme}
-            showCheckBanner={false}
             t={t}
             onSelectPly={(idx) => setSelectedPlyIndex(Math.max(0, Math.min(totalPlies, idx)))}
             onFlipBoard={flipBoard}
