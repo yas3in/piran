@@ -3,6 +3,7 @@ name = "piran-backend"
 version = "0.1.0"
 edition = "2021"
 description = "Piran Chess Analysis Platform backend"
+default-run = "piran-backend"
 
 [dependencies]
 async-trait = "0.1"
