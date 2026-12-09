@@ -12,7 +12,7 @@ use crate::domain::WhiteCentipawns;
 use crate::engine::WhiteEvaluation;
 
 #[derive(Deserialize)]
-struct NnueNetwork {
+struct RawNnueNetwork {
     qa: i32,
     qb: i32,
     w1: Vec<Vec<i32>>,
@@ -23,10 +23,137 @@ struct NnueNetwork {
     b3: i64,
 }
 
+struct NnueNetwork {
+    qa: i32,
+    qb: i32,
+    w1_flat: Vec<i32>, // 768 * 128 contiguous for SIMD auto-vectorization
+    b1: [i32; 128],
+    w2_flat: Vec<i32>, // 32 * 128 contiguous
+    b2: [i32; 32],
+    w3: [i32; 32],
+    b3: i64,
+}
+
 static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../assets/piran_nnue.json"))
-        .expect("embedded piran_nnue.json must be valid")
+    let raw: RawNnueNetwork = serde_json::from_str(include_str!("../assets/piran_nnue.json"))
+        .expect("embedded piran_nnue.json must be valid");
+    let mut w1_flat = vec![0i32; 768 * 128];
+    for (r, row) in raw.w1.iter().enumerate().take(768) {
+        w1_flat[r * 128..(r + 1) * 128].copy_from_slice(&row[..128]);
+    }
+    let mut b1 = [0i32; 128];
+    b1.copy_from_slice(&raw.b1[..128]);
+
+    let mut w2_flat = vec![0i32; 32 * 128];
+    for (r, row) in raw.w2.iter().enumerate().take(32) {
+        w2_flat[r * 128..(r + 1) * 128].copy_from_slice(&row[..128]);
+    }
+    let mut b2 = [0i32; 32];
+    b2.copy_from_slice(&raw.b2[..32]);
+
+    let mut w3 = [0i32; 32];
+    w3.copy_from_slice(&raw.w3[..32]);
+
+    NnueNetwork {
+        qa: raw.qa,
+        qb: raw.qb,
+        w1_flat,
+        b1,
+        w2_flat,
+        b2,
+        w3,
+        b3: raw.b3,
+    }
 });
+
+#[derive(Clone, Copy)]
+pub struct NnueAccumulator {
+    pub white: [i32; 128],
+    pub black: [i32; 128],
+}
+
+#[inline]
+fn nnue_feature_indices(sq: Square, role: Role, color: Color) -> (usize, usize) {
+    let raw_type = role_index(role) + usize::from(color == Color::Black) * 6;
+    let rank = sq.rank() as usize;
+    let file = sq.file() as usize;
+    let w_idx = raw_type * 64 + rank * 8 + file;
+    let b_idx = ((raw_type + 6) % 12) * 64 + (7 - rank) * 8 + file;
+    (w_idx, b_idx)
+}
+
+impl NnueAccumulator {
+    pub fn from_pos(pos: &Chess) -> Self {
+        let net = &*NNUE_NET;
+        let mut white = net.b1;
+        let mut black = net.b1;
+        for (sq, piece) in pos.board().iter() {
+            let (w_idx, b_idx) = nnue_feature_indices(sq, piece.role, piece.color);
+            let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
+            let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
+            for j in 0..128 {
+                white[j] += w_row[j];
+                black[j] += b_row[j];
+            }
+        }
+        Self { white, black }
+    }
+
+    #[inline]
+    fn sub_piece(&mut self, sq: Square, role: Role, color: Color) {
+        let net = &*NNUE_NET;
+        let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
+        let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
+        let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
+        for j in 0..128 {
+            self.white[j] -= w_row[j];
+            self.black[j] -= b_row[j];
+        }
+    }
+
+    #[inline]
+    fn add_piece(&mut self, sq: Square, role: Role, color: Color) {
+        let net = &*NNUE_NET;
+        let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
+        let w_row = &net.w1_flat[w_idx * 128..(w_idx + 1) * 128];
+        let b_row = &net.w1_flat[b_idx * 128..(b_idx + 1) * 128];
+        for j in 0..128 {
+            self.white[j] += w_row[j];
+            self.black[j] += b_row[j];
+        }
+    }
+
+    pub fn after_move(&self, pos_before: &Chess, mv: &Move, pos_after: &Chess) -> Self {
+        match mv {
+            Move::Normal {
+                role,
+                from,
+                capture,
+                to,
+                promotion,
+            } => {
+                let mut next = *self;
+                let us = pos_before.turn();
+                next.sub_piece(*from, *role, us);
+                next.add_piece(*to, promotion.unwrap_or(*role), us);
+                if let Some(cap_role) = capture {
+                    next.sub_piece(*to, *cap_role, !us);
+                }
+                next
+            }
+            Move::EnPassant { from, to } => {
+                let mut next = *self;
+                let us = pos_before.turn();
+                let cap_sq = Square::from_coords(to.file(), from.rank());
+                next.sub_piece(*from, Role::Pawn, us);
+                next.add_piece(*to, Role::Pawn, us);
+                next.sub_piece(cap_sq, Role::Pawn, !us);
+                next
+            }
+            Move::Castle { .. } | Move::Put { .. } => Self::from_pos(pos_after),
+        }
+    }
+}
 
 static OPENING_BOOK: LazyLock<HashMap<String, Vec<(String, u32)>>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/opening_book.json"))
@@ -241,39 +368,27 @@ const KING_EG_PST: [i32; 64] = [
    -50, -30, -20, -20, -20, -20, -30, -50,
 ];
 
-/// Quantized PiranNNUE (768 -> 128 -> 32 -> 1) side-to-move evaluation in centipawns.
-pub fn evaluate_nnue(pos: &Chess) -> i32 {
+/// Quantized PiranNNUE (768 -> 128 -> 32 -> 1) evaluation from pre-computed accumulator.
+#[inline]
+pub fn evaluate_nnue_acc(acc: &NnueAccumulator, turn: Color) -> i32 {
     let net = &*NNUE_NET;
+    let raw_h1 = match turn {
+        Color::White => &acc.white,
+        Color::Black => &acc.black,
+    };
     let mut h1 = [0i32; 128];
-    h1.copy_from_slice(&net.b1[..128]);
-
-    for (sq, piece) in pos.board().iter() {
-        let raw_type = role_index(piece.role) + usize::from(piece.color == Color::Black) * 6;
-        let (persp_type, persp_sq) = match pos.turn() {
-            Color::White => (raw_type, (sq.rank() as usize) * 8 + (sq.file() as usize)),
-            Color::Black => (
-                (raw_type + 6) % 12,
-                (7 - sq.rank() as usize) * 8 + (sq.file() as usize),
-            ),
-        };
-        let row = &net.w1[persp_type * 64 + persp_sq];
-        for j in 0..128 {
-            h1[j] += row[j];
-        }
-    }
-
-    for v in &mut h1 {
-        *v = (*v).clamp(0, net.qa);
+    for j in 0..128 {
+        h1[j] = raw_h1[j].clamp(0, net.qa);
     }
 
     let mut h2 = [0i32; 32];
     for (k, out_h2) in h2.iter_mut().enumerate() {
-        let mut acc = net.b2[k];
-        let row = &net.w2[k];
+        let mut acc_k = net.b2[k];
+        let row = &net.w2_flat[k * 128..(k + 1) * 128];
         for j in 0..128 {
-            acc += h1[j] * row[j];
+            acc_k += h1[j] * row[j];
         }
-        *out_h2 = (acc / net.qb).clamp(0, net.qa);
+        *out_h2 = (acc_k / net.qb).clamp(0, net.qa);
     }
 
     let mut out = net.b3;
@@ -281,6 +396,12 @@ pub fn evaluate_nnue(pos: &Chess) -> i32 {
         out += i64::from(h2[k]) * i64::from(net.w3[k]);
     }
     (out / i64::from(net.qa * net.qb)).clamp(-10_000, 10_000) as i32
+}
+
+/// Quantized PiranNNUE (768 -> 128 -> 32 -> 1) side-to-move evaluation in centipawns.
+pub fn evaluate_nnue(pos: &Chess) -> i32 {
+    let acc = NnueAccumulator::from_pos(pos);
+    evaluate_nnue_acc(&acc, pos.turn())
 }
 
 /// Tapered hand-crafted evaluation from `pos.turn()`'s perspective in centipawns.
@@ -420,10 +541,95 @@ pub fn evaluate_hce(pos: &Chess) -> i32 {
 
 /// Combined NNUE (75%) + Tapered HCE (25%) evaluation from `pos.turn()`'s perspective.
 #[inline]
-pub fn evaluate(pos: &Chess) -> i32 {
-    let nnue = evaluate_nnue(pos);
+pub fn evaluate_with_acc(pos: &Chess, acc: &NnueAccumulator) -> i32 {
+    let nnue = evaluate_nnue_acc(acc, pos.turn());
     let hce = evaluate_hce(pos);
     (nnue * 3 + hce) / 4
+}
+
+#[inline]
+pub fn evaluate(pos: &Chess) -> i32 {
+    let acc = NnueAccumulator::from_pos(pos);
+    evaluate_with_acc(pos, &acc)
+}
+
+const SEE_VAL: [i32; 6] = [100, 320, 330, 500, 900, 20_000];
+
+/// Static Exchange Evaluation: returns true if capture sequence on `mv.to()` >= `threshold` cp.
+pub fn see_ge(pos: &Chess, mv: &Move, threshold: i32) -> bool {
+    let to = mv.to();
+    let Some(from) = mv.from() else {
+        return true;
+    };
+
+    let mut value = mv.capture().map(|r| SEE_VAL[role_index(r)]).unwrap_or(0) - threshold;
+    if let Some(promo) = mv.promotion() {
+        value += SEE_VAL[role_index(promo)] - SEE_VAL[0];
+    }
+    if value < 0 {
+        return false;
+    }
+
+    let mut next_victim = mv.promotion().unwrap_or_else(|| mv.role());
+    value -= SEE_VAL[role_index(next_victim)];
+    if value >= 0 {
+        return true;
+    }
+
+    let board = pos.board();
+    let mut occupied = board.occupied() ^ Bitboard::from_square(from);
+    if mv.is_en_passant() {
+        let ep_sq = Square::from_coords(to.file(), from.rank());
+        occupied ^= Bitboard::from_square(ep_sq);
+    }
+
+    let mut stm = !pos.turn();
+    loop {
+        let attackers = board.attacks_to(to, stm, occupied) & occupied;
+        if attackers.is_empty() {
+            break;
+        }
+
+        // Pick least-valuable attacker for `stm`
+        let mut found: Option<(Square, Role)> = None;
+        for role in [
+            Role::Pawn,
+            Role::Knight,
+            Role::Bishop,
+            Role::Rook,
+            Role::Queen,
+            Role::King,
+        ] {
+            let candidates = attackers & board.by_role(role);
+            if let Some(sq) = candidates.first() {
+                found = Some((sq, role));
+                break;
+            }
+        }
+        let Some((att_sq, att_role)) = found else {
+            break;
+        };
+
+        occupied ^= Bitboard::from_square(att_sq);
+        if att_role == Role::King && (board.attacks_to(to, !stm, occupied) & occupied).any() {
+            // King cannot capture into a defended square
+            break;
+        }
+
+        stm = !stm;
+        value = -value - 1 - SEE_VAL[role_index(att_role)];
+        next_victim = att_role;
+        let _ = next_victim;
+
+        if value >= 0 {
+            if att_role == Role::King && (board.attacks_to(to, stm, occupied) & occupied).any() {
+                stm = !stm;
+            }
+            break;
+        }
+    }
+
+    stm != pos.turn()
 }
 
 fn has_non_pawn_material(pos: &Chess) -> bool {
@@ -505,7 +711,11 @@ impl SearchEngine {
         if mv.is_capture() {
             let victim = mv.capture().map(|r| MG_VAL[role_index(r)]).unwrap_or(100);
             let attacker = MG_VAL[role_index(mv.role())];
-            return 500_000 + victim * 16 - attacker;
+            let mvv_lva = victim * 16 - attacker;
+            if see_ge(pos, mv, 0) {
+                return 500_000 + mvv_lva;
+            }
+            return -50_000 + mvv_lva;
         }
         if ply < MAX_PLY {
             if self.killers[ply][0].as_ref() == Some(mv) {
@@ -521,11 +731,27 @@ impl SearchEngine {
         self.history[side][from][to]
     }
 
-    fn sort_moves(&self, pos: &Chess, moves: &mut [Move], tt_move: Option<&Move>, ply: usize) {
-        moves.sort_by_cached_key(|mv| -self.move_score(pos, mv, tt_move, ply));
+    fn pick_best(scored: &mut [(Move, i32)], start: usize) -> Move {
+        let mut best_i = start;
+        let mut best_s = scored[start].1;
+        for (i, &(_, s)) in scored.iter().enumerate().skip(start + 1) {
+            if s > best_s {
+                best_s = s;
+                best_i = i;
+            }
+        }
+        scored.swap(start, best_i);
+        scored[start].0.clone()
     }
 
-    fn quiescence(&mut self, pos: &Chess, mut alpha: i32, beta: i32, ply: usize) -> i32 {
+    fn quiescence(
+        &mut self,
+        pos: &Chess,
+        acc: &NnueAccumulator,
+        mut alpha: i32,
+        beta: i32,
+        ply: usize,
+    ) -> i32 {
         self.nodes += 1;
         self.check_timeout();
         if self.aborted {
@@ -539,7 +765,7 @@ impl SearchEngine {
             return 0;
         }
 
-        let stand_pat = evaluate(pos);
+        let stand_pat = evaluate_with_acc(pos, acc);
         if stand_pat >= beta {
             return beta;
         }
@@ -550,15 +776,19 @@ impl SearchEngine {
             return alpha;
         }
 
-        let mut noisy: Vec<Move> = pos
+        let mut scored: Vec<(Move, i32)> = pos
             .legal_moves()
             .into_iter()
             .filter(|m| m.is_capture() || m.promotion().is_some())
+            .filter(|m| m.promotion().is_some() || see_ge(pos, m, 0))
+            .map(|m| {
+                let s = self.move_score(pos, &m, None, ply);
+                (m, s)
+            })
             .collect();
-        self.sort_moves(pos, &mut noisy, None, ply);
 
-        for mv in noisy {
-            // Delta pruning for simple captures
+        for idx in 0..scored.len() {
+            let mv = Self::pick_best(&mut scored, idx);
             if mv.promotion().is_none() {
                 let gain = mv.capture().map(|r| MG_VAL[role_index(r)]).unwrap_or(100) + 180;
                 if stand_pat + gain < alpha {
@@ -567,7 +797,8 @@ impl SearchEngine {
             }
             let mut next = pos.clone();
             next.play_unchecked(&mv);
-            let score = -self.quiescence(&next, -beta, -alpha, ply + 1);
+            let next_acc = acc.after_move(pos, &mv, &next);
+            let score = -self.quiescence(&next, &next_acc, -beta, -alpha, ply + 1);
             if self.aborted {
                 return 0;
             }
@@ -581,9 +812,11 @@ impl SearchEngine {
         alpha
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn alphabeta(
         &mut self,
         pos: &Chess,
+        acc: &NnueAccumulator,
         mut depth: i8,
         mut alpha: i32,
         beta: i32,
@@ -602,7 +835,7 @@ impl SearchEngine {
             return 0;
         }
         if ply >= MAX_PLY - 1 {
-            return evaluate(pos);
+            return evaluate_with_acc(pos, acc);
         }
 
         let in_check = pos.is_check();
@@ -610,7 +843,7 @@ impl SearchEngine {
             depth += 1;
         }
         if depth <= 0 {
-            return self.quiescence(pos, alpha, beta, ply);
+            return self.quiescence(pos, acc, alpha, beta, ply);
         }
 
         self.nodes += 1;
@@ -634,11 +867,33 @@ impl SearchEngine {
             }
         }
 
+        let static_eval = if !in_check {
+            evaluate_with_acc(pos, acc)
+        } else {
+            -INF
+        };
+
+        // Reverse Futility Pruning (Static Null Move Pruning)
+        if !is_pv && !in_check && depth <= 5 && has_non_pawn_material(pos) {
+            let margin = (depth as i32) * 85;
+            if static_eval - margin >= beta {
+                return beta;
+            }
+        }
+
         // Null Move Pruning
         if allow_null && !is_pv && !in_check && depth >= 3 && has_non_pawn_material(pos) {
             if let Ok(null_pos) = pos.clone().swap_turn() {
                 let reduction = if depth >= 6 { 3 } else { 2 };
-                let score = -self.alphabeta(&null_pos, depth - 1 - reduction, -beta, -beta + 1, ply + 1, false);
+                let score = -self.alphabeta(
+                    &null_pos,
+                    acc,
+                    depth - 1 - reduction,
+                    -beta,
+                    -beta + 1,
+                    ply + 1,
+                    false,
+                );
                 if self.aborted {
                     return 0;
                 }
@@ -648,32 +903,55 @@ impl SearchEngine {
             }
         }
 
-        let mut moves: Vec<Move> = pos.legal_moves().into_iter().collect();
-        if moves.is_empty() {
+        let legal = pos.legal_moves();
+        if legal.is_empty() {
             return 0;
         }
-        self.sort_moves(pos, &mut moves, tt_move.as_ref(), ply);
+        let mut scored: Vec<(Move, i32)> = legal
+            .into_iter()
+            .map(|m| {
+                let s = self.move_score(pos, &m, tt_move.as_ref(), ply);
+                (m, s)
+            })
+            .collect();
 
         let orig_alpha = alpha;
         let mut best_score = -INF;
         let mut best_move: Option<Move> = None;
 
-        for (idx, mv) in moves.iter().enumerate() {
+        for idx in 0..scored.len() {
+            let mv = Self::pick_best(&mut scored, idx);
             let is_tactical = mv.is_capture() || mv.promotion().is_some();
             let mut next = pos.clone();
-            next.play_unchecked(mv);
+            next.play_unchecked(&mv);
+            let gives_check = next.is_check();
+
+            // Futility Pruning for quiet moves near horizon
+            if !is_pv
+                && !in_check
+                && !is_tactical
+                && !gives_check
+                && depth <= 3
+                && best_score > -MATE_SCORE + 500
+                && static_eval + (depth as i32) * 110 + 70 <= alpha
+            {
+                continue;
+            }
+
+            let next_acc = acc.after_move(pos, &mv, &next);
 
             let mut score;
             if idx == 0 {
-                score = -self.alphabeta(&next, depth - 1, -beta, -alpha, ply + 1, true);
+                score = -self.alphabeta(&next, &next_acc, depth - 1, -beta, -alpha, ply + 1, true);
             } else {
                 // Late Move Reductions (LMR) for quiet late moves
                 let mut reduction = 0;
-                if depth >= 3 && idx >= 3 && !in_check && !is_tactical && !next.is_check() {
+                if depth >= 3 && idx >= 3 && !in_check && !is_tactical && !gives_check {
                     reduction = if idx >= 8 && depth >= 5 { 2 } else { 1 };
                 }
                 score = -self.alphabeta(
                     &next,
+                    &next_acc,
                     depth - 1 - reduction,
                     -alpha - 1,
                     -alpha,
@@ -681,10 +959,26 @@ impl SearchEngine {
                     true,
                 );
                 if !self.aborted && reduction > 0 && score > alpha {
-                    score = -self.alphabeta(&next, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                    score = -self.alphabeta(
+                        &next,
+                        &next_acc,
+                        depth - 1,
+                        -alpha - 1,
+                        -alpha,
+                        ply + 1,
+                        true,
+                    );
                 }
                 if !self.aborted && score > alpha && score < beta {
-                    score = -self.alphabeta(&next, depth - 1, -beta, -alpha, ply + 1, true);
+                    score = -self.alphabeta(
+                        &next,
+                        &next_acc,
+                        depth - 1,
+                        -beta,
+                        -alpha,
+                        ply + 1,
+                        true,
+                    );
                 }
             }
 
@@ -701,7 +995,7 @@ impl SearchEngine {
             }
             if alpha >= beta {
                 if !is_tactical && ply < MAX_PLY {
-                    if self.killers[ply][0].as_ref() != Some(mv) {
+                    if self.killers[ply][0].as_ref() != Some(&mv) {
                         self.killers[ply][1] = self.killers[ply][0].take();
                         self.killers[ply][0] = Some(mv.clone());
                     }
@@ -795,6 +1089,7 @@ impl SearchEngine {
         self.time_limit_ms = limits.time_limit_ms;
         self.aborted = false;
 
+        let root_acc = NnueAccumulator::from_pos(pos);
         let mut best_move = legal[0].clone();
         let mut best_score = 0i32;
         let mut completed_depth = 1u8;
@@ -806,14 +1101,14 @@ impl SearchEngine {
                 (-INF, INF)
             };
 
-            let mut score = self.alphabeta(pos, depth as i8, alpha, beta, 0, true);
+            let mut score = self.alphabeta(pos, &root_acc, depth as i8, alpha, beta, 0, true);
             if self.aborted {
                 break;
             }
             if score <= alpha || score >= beta {
                 alpha = -INF;
                 beta = INF;
-                score = self.alphabeta(pos, depth as i8, alpha, beta, 0, true);
+                score = self.alphabeta(pos, &root_acc, depth as i8, alpha, beta, 0, true);
                 if self.aborted {
                     break;
                 }
@@ -868,17 +1163,25 @@ impl Default for SearchEngine {
     }
 }
 
-pub fn search_position_fen(fen_str: &str, limits: SearchLimits) -> Result<SearchOutcome, String> {
+pub fn search_position_fen_with(
+    engine: &mut SearchEngine,
+    fen_str: &str,
+    limits: SearchLimits,
+) -> Result<SearchOutcome, String> {
     let parsed: Fen = fen_str
         .parse()
         .map_err(|e| format!("invalid FEN `{fen_str}`: {e}"))?;
     let pos: Chess = parsed
         .into_position(CastlingMode::Standard)
         .map_err(|e| format!("illegal position `{fen_str}`: {e}"))?;
-    let mut engine = SearchEngine::new();
     engine
         .search(&pos, limits)
         .ok_or_else(|| "no legal moves available".to_string())
+}
+
+pub fn search_position_fen(fen_str: &str, limits: SearchLimits) -> Result<SearchOutcome, String> {
+    let mut engine = SearchEngine::new();
+    search_position_fen_with(&mut engine, fen_str, limits)
 }
 
 #[cfg(test)]
@@ -924,5 +1227,24 @@ mod tests {
         assert!(book_mv.is_some());
         let nnue_score = evaluate_nnue(&pos);
         assert!(nnue_score.abs() < 150);
+    }
+
+    #[test]
+    fn incremental_nnue_accumulator_matches_full_recompute() {
+        let fen = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 5";
+        let pos: Chess = fen
+            .parse::<Fen>()
+            .unwrap()
+            .into_position(CastlingMode::Standard)
+            .unwrap();
+        let acc = NnueAccumulator::from_pos(&pos);
+        for mv in pos.legal_moves() {
+            let mut next = pos.clone();
+            next.play_unchecked(&mv);
+            let inc = acc.after_move(&pos, &mv, &next);
+            let full = NnueAccumulator::from_pos(&next);
+            assert_eq!(inc.white, full.white);
+            assert_eq!(inc.black, full.black);
+        }
     }
 }

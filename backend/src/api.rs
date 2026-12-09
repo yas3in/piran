@@ -45,6 +45,7 @@ pub struct AppState {
     pub engine: Arc<dyn EngineAnalyzer>,
     pub model: Arc<dyn MoveClassifierModel>,
     pub chesscom: Arc<dyn ChessComClient>,
+    pub piran_search: Arc<tokio::sync::Mutex<crate::piran_engine::SearchEngine>>,
     pub pgn_limits: PgnLimits,
 }
 
@@ -64,6 +65,9 @@ impl AppState {
             engine,
             model,
             chesscom,
+            piran_search: Arc::new(tokio::sync::Mutex::new(
+                crate::piran_engine::SearchEngine::new(),
+            )),
             pgn_limits,
         }
     }
@@ -559,8 +563,11 @@ async fn arena_step_handler(
         }
         ArenaActor::PiranModel => {
             let fen_for_search = payload.fen.clone();
+            let search_lock = Arc::clone(&state.piran_search);
             let search_res = tokio::task::spawn_blocking(move || {
-                crate::piran_engine::search_position_fen(
+                let mut engine = search_lock.blocking_lock();
+                crate::piran_engine::search_position_fen_with(
+                    &mut engine,
                     &fen_for_search,
                     crate::piran_engine::SearchLimits {
                         max_depth: 10,
