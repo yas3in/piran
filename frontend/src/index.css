@@ -4,10 +4,10 @@
   :root {
     --bg-canvas: #F8FAE5;
     --bg-surface: #ffffff;
-    --bg-subtle: #efebd4;
-    --border-hairline: #d6cba8;
-    --text-primary: #2d1f1b;
-    --text-secondary: #5c4036;
+    --bg-subtle: #ede3ca;
+    --border-hairline: #B19470;
+    --text-primary: #232931;
+    --text-secondary: #76453B;
     --text-muted: #76453B;
     --accent: #43766C;
     --accent-soft: rgba(67, 118, 108, 0.14);
@@ -16,13 +16,13 @@
   .dark {
     --bg-canvas: #232931;
     --bg-surface: #2c333d;
-    --bg-subtle: #363f4b;
-    --border-hairline: rgba(177, 148, 112, 0.25);
+    --bg-subtle: #3d2b27;
+    --border-hairline: #76453B;
     --text-primary: #F8FAE5;
-    --text-secondary: #d7d4c4;
-    --text-muted: #B19470;
-    --accent: #4f8c80;
-    --accent-soft: rgba(67, 118, 108, 0.24);
+    --text-secondary: #B19470;
+    --text-muted: #cbb494;
+    --accent: #4f9184;
+    --accent-soft: rgba(67, 118, 108, 0.25);
   }
 
   body {
