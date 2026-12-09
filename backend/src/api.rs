@@ -15,16 +15,14 @@ use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
-use crate::analysis::AnalyzedPly;
 use crate::chess::Position;
 use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeChessComClient};
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
-use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus, MoveClassification};
+use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
 use crate::engine::{
-    BotMoveRequest, EngineAnalyzer, EngineSearchRequest, FakeEngineAdapter, WhiteEvaluation,
+    BotMoveRequest, EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation,
 };
-use crate::features::extract_features;
 use crate::jobs::{InMemoryJobQueue, JobError};
 use crate::ml_client::{MlClientError, ModelMetadata, MoveClassifierModel, RuleFallbackModel};
 use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
@@ -560,127 +558,35 @@ async fn arena_step_handler(
             }))
         }
         ArenaActor::PiranModel => {
-            let legal_ucis = pos.legal_uci_moves();
-            let engine_eval = state
-                .engine
-                .analyze_position(EngineSearchRequest {
-                    fen: payload.fen.clone(),
-                    side_to_move,
-                    level: AnalysisLevel::Quick,
-                    multi_pv: 3,
-                })
-                .await
-                .map_err(|err| ApiError::Internal(err.to_string()))?;
+            let fen_for_search = payload.fen.clone();
+            let search_res = tokio::task::spawn_blocking(move || {
+                crate::piran_engine::search_position_fen(
+                    &fen_for_search,
+                    crate::piran_engine::SearchLimits {
+                        max_depth: 7,
+                        time_limit_ms: Some(350),
+                    },
+                )
+            })
+            .await
+            .map_err(|err| ApiError::Internal(err.to_string()))?
+            .map_err(ApiError::Internal)?;
 
-            let eval_before = engine_eval
-                .lines
-                .first()
-                .map(|l| l.white_evaluation)
-                .unwrap_or(WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(
-                    0,
-                )));
-
-            let mut best_choice: Option<(String, f64)> = None;
-            // Score candidate moves (engine top lines + sample of legal moves) using the trained ML model
-            let mut candidates: Vec<String> = engine_eval
-                .lines
-                .iter()
-                .map(|l| l.best_move_uci.clone())
-                .collect();
-            for uci in legal_ucis.into_iter().take(10) {
-                if !candidates.contains(&uci) {
-                    candidates.push(uci);
-                }
-            }
-
-            for cand_uci in candidates {
-                let mut probe = pos.clone();
-                let Ok(applied) = probe.play_uci(&cand_uci) else {
-                    continue;
-                };
-                let best_line = engine_eval.lines.first();
-                let best_uci = best_line
-                    .map(|l| l.best_move_uci.clone())
-                    .unwrap_or_else(|| cand_uci.clone());
-                let is_top = cand_uci == best_uci;
-                let cpl = if is_top { 0 } else { 35 };
-                let ep_loss = if is_top { 0.0 } else { 0.04 };
-
-                let synthetic_ply = AnalyzedPly {
-                    ply_index: 1,
-                    move_number: applied.fullmove_number,
-                    player_color: applied.player_color,
-                    fen_before: applied.fen_before,
-                    fen_after: applied.fen_after,
-                    actual_move_san: applied.san,
-                    actual_move_uci: cand_uci.clone(),
-                    best_move_uci: best_uci,
-                    evaluation_before: eval_before,
-                    evaluation_after: eval_before,
-                    centipawn_loss: cpl,
-                    expected_points_loss: ep_loss,
-                    search_depth: best_line.map(|l| l.depth).unwrap_or(10),
-                    nodes: best_line.map(|l| l.nodes).unwrap_or(0),
-                    principal_variation: best_line
-                        .map(|l| l.principal_variation.clone())
-                        .unwrap_or_default(),
-                    candidate_lines: engine_eval.lines.clone(),
-                };
-
-                let fv = extract_features(&synthetic_ply);
-                let probs = state
-                    .model
-                    .predict_with_context(
-                        &fv,
-                        Some(&synthetic_ply.fen_before),
-                        Some(&synthetic_ply.actual_move_uci),
-                    )
-                    .await?;
-                let score = probs
-                    .distribution
-                    .get(&MoveClassification::Best)
-                    .copied()
-                    .unwrap_or(0.0)
-                    + probs
-                        .distribution
-                        .get(&MoveClassification::Brilliant)
-                        .copied()
-                        .unwrap_or(0.0)
-                    + probs
-                        .distribution
-                        .get(&MoveClassification::Great)
-                        .copied()
-                        .unwrap_or(0.0)
-                    + 0.5
-                        * probs
-                            .distribution
-                            .get(&MoveClassification::Excellent)
-                            .copied()
-                            .unwrap_or(0.0);
-
-                if best_choice
-                    .as_ref()
-                    .is_none_or(|(_, best_s)| score > *best_s)
-                {
-                    best_choice = Some((cand_uci, score));
-                }
-            }
-
-            let (chosen_uci, chosen_score) = best_choice
-                .ok_or_else(|| ApiError::Internal("no legal move scored".to_string()))?;
             let applied = pos
-                .play_uci(&chosen_uci)
+                .play_uci(&search_res.best_move_uci)
                 .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            let normalized_score = ((search_res.score_cp as f64) / 400.0).tanh() * 0.5 + 0.5;
 
             Ok(Json(ArenaStepResponse {
                 move_uci: applied.uci,
                 move_san: applied.san,
                 fen_after: applied.fen_after,
-                white_evaluation: eval_before,
+                white_evaluation: search_res.white_eval,
                 is_check: pos.is_check(),
                 is_checkmate: pos.is_checkmate(),
                 is_game_over: pos.is_game_over(),
-                model_score: Some(chosen_score),
+                model_score: Some(normalized_score),
             }))
         }
     }

@@ -11,4 +11,5 @@ pub mod features;
 pub mod jobs;
 pub mod ml_client;
 pub mod pgn;
+pub mod piran_engine;
 pub mod reports;
