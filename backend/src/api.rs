@@ -563,8 +563,8 @@ async fn arena_step_handler(
                 crate::piran_engine::search_position_fen(
                     &fen_for_search,
                     crate::piran_engine::SearchLimits {
-                        max_depth: 7,
-                        time_limit_ms: Some(350),
+                        max_depth: 10,
+                        time_limit_ms: Some(900),
                     },
                 )
             })
