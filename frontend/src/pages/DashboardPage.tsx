@@ -23,7 +23,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
   const [pgnText, setPgnText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [chessComUser, setChessComUser] = useState('');
-  const [reviewedOnly, setReviewedOnly] = useState(true);
+  const [reviewedOnly, setReviewedOnly] = useState(false);
   const [chessComResult, setChessComResult] = useState<ChessComPlayerGames | null>(null);
   const [chessComError, setChessComError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
