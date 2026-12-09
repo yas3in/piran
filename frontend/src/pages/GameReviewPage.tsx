@@ -132,9 +132,10 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     ? null
     : selectedClassifiedPly?.analysis.actual_move_uci ?? fallbackPly?.uci ?? null;
 
-  const bestMoveUci = explorationFen
-    ? null
-    : selectedClassifiedPly?.analysis.best_move_uci ?? null;
+  const bestMoveUci =
+    explorationFen || selectedClassifiedPly?.classification.classification === 'best'
+      ? null
+      : selectedClassifiedPly?.analysis.best_move_uci ?? null;
 
   const currentEval: WhiteEvaluation = selectedClassifiedPly?.analysis.evaluation_after ?? {
     type: 'centipawns',
