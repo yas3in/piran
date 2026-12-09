@@ -43,6 +43,7 @@ export interface TranslationBundle {
   classificationLabel: string;
   mlPredictionLabel: string;
   reasonsLabel: string;
+  playersLabel: string;
   accuracyLabel: string;
   flipBoard: string;
   bestMoveArrow: string;
@@ -173,6 +174,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     classificationLabel: 'Classification',
     mlPredictionLabel: 'ML Prediction',
     reasonsLabel: 'Reasons',
+    playersLabel: 'Players',
     accuracyLabel: 'Accuracy',
     flipBoard: 'Flip Board',
     bestMoveArrow: 'Best Move Arrow',
@@ -331,7 +333,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     classificationLabel: 'دسته‌بندی',
     mlPredictionLabel: 'پیش‌بینی مدل ML',
     reasonsLabel: 'دلایل تصمیم',
-    accuracyLabel: 'دقت (Accuracy)',
+    playersLabel: 'بازیکنان',
+    accuracyLabel: 'دقت',
     flipBoard: 'چرخش صفحه',
     bestMoveArrow: 'فلش بهترین حرکت',
     resetExploration: 'بازگشت به بازی',

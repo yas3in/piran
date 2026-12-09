@@ -1,6 +1,7 @@
-import type { GameReport, MoveClassification } from '../types/piran';
+import type { GameReport, MoveClassification, PlayerColor } from '../types/piran';
 import { classificationVisual } from '../utils/chessHelpers';
 import type { TranslationBundle } from '../i18n/translations';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface GameStatisticsPanelProps {
   report: GameReport;
@@ -21,6 +22,23 @@ const DISPLAY_CLASSES: MoveClassification[] = [
   'miss',
 ];
 
+const STATS_GRID =
+  'grid grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)_2.25rem_minmax(0,1fr)] items-center gap-x-2';
+
+function PlayerHeaderCell({ name, side }: { name: string; side: PlayerColor }) {
+  return (
+    <div className="flex min-w-0 flex-col items-center text-center">
+      <span
+        className="mb-2 w-full truncate text-xs font-bold text-[var(--text-primary)] sm:text-sm"
+        title={name}
+      >
+        {name}
+      </span>
+      <PlayerAvatar name={name} side={side} />
+    </div>
+  );
+}
+
 export function GameStatisticsPanel({
   report,
   whitePlayer,
@@ -28,49 +46,73 @@ export function GameStatisticsPanel({
   t,
 }: GameStatisticsPanelProps) {
   return (
-    <div className="rounded-lg bg-[var(--bg-surface)] p-4">
-      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+    <div className="rounded-xl bg-[var(--bg-surface)] p-5">
+      <h3 className="text-base font-bold text-[var(--text-primary)]">
         {t.gameStatisticsTitle}
       </h3>
 
-      {/* Accuracy Cards */}
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
-        <div className="rounded-md bg-[var(--bg-subtle)] p-2.5">
-          <div className="truncate text-[11px] text-[var(--text-muted)]">
-            {t.white} · {whitePlayer}
-          </div>
-          <div className="tabular-nums mt-1 text-lg font-semibold text-[var(--text-primary)]">
-            {report.white_accuracy.toFixed(1)}%
-          </div>
+      {/* Players & Accuracy Header (Aligned Vertical Columns) */}
+      <div className="mt-4 rounded-xl bg-[var(--bg-subtle)]/45 px-3 py-4">
+        <div className={STATS_GRID}>
+          <span className="text-sm font-semibold text-[var(--text-secondary)]">
+            {t.playersLabel}
+          </span>
+          <PlayerHeaderCell name={whitePlayer} side="white" />
+          <span className="text-center text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
+            vs
+          </span>
+          <PlayerHeaderCell name={blackPlayer} side="black" />
         </div>
 
-        <div className="rounded-md bg-[var(--bg-subtle)] p-2.5">
-          <div className="truncate text-[11px] text-[var(--text-muted)]">
-            {t.black} · {blackPlayer}
+        <div className={`${STATS_GRID} mt-4`}>
+          <span className="text-sm font-semibold text-[var(--text-primary)]">
+            {t.accuracyLabel}
+          </span>
+          <div className="flex justify-center">
+            <span className="tabular-nums inline-flex min-w-[4.75rem] items-center justify-center rounded-lg bg-[#ede3ca] px-3 py-1.5 text-lg font-extrabold text-[#232931] shadow-xs dark:bg-[#F8FAE5] dark:text-[#232931]">
+              {report.white_accuracy.toFixed(1)}%
+            </span>
           </div>
-          <div className="tabular-nums mt-1 text-lg font-semibold text-[var(--text-primary)]">
-            {report.black_accuracy.toFixed(1)}%
+          <div />
+          <div className="flex justify-center">
+            <span className="tabular-nums inline-flex min-w-[4.75rem] items-center justify-center rounded-lg bg-[#232931] px-3 py-1.5 text-lg font-extrabold text-[#F8FAE5] shadow-xs dark:bg-[#1a1f26]">
+              {report.black_accuracy.toFixed(1)}%
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Per-Class Breakdown */}
-      <div className="mt-3 space-y-1 text-xs">
+      {/* Per-Class Move Counts Directly Under Each Player */}
+      <div className="mt-3 space-y-1 px-3">
         {DISPLAY_CLASSES.map((cls) => {
           const visual = classificationVisual(cls);
           const whiteVal = report.white_counts[cls];
           const blackVal = report.black_counts[cls];
 
           return (
-            <div key={cls} className="grid grid-cols-[1fr_3rem_3rem] items-center py-1.5">
-              <div className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${visual.dotClass}`} />
-                <span className="text-[var(--text-secondary)]">{t.classifications[cls]}</span>
-              </div>
-              <span className="tabular-nums text-end font-mono font-medium text-[var(--text-primary)]">
+            <div
+              key={cls}
+              className={`${STATS_GRID} rounded-lg py-2 even:bg-[var(--bg-subtle)]/25`}
+            >
+              <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                {t.classifications[cls]}
+              </span>
+              <span
+                className={`tabular-nums text-center font-mono text-base font-extrabold sm:text-lg ${visual.countClass}`}
+              >
                 {whiteVal}
               </span>
-              <span className="tabular-nums text-end font-mono font-medium text-[var(--text-secondary)]">
+              <div className="flex justify-center">
+                <span
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold shadow-xs ${visual.circleClass}`}
+                  title={t.classifications[cls]}
+                >
+                  {visual.symbol}
+                </span>
+              </div>
+              <span
+                className={`tabular-nums text-center font-mono text-base font-extrabold sm:text-lg ${visual.countClass}`}
+              >
                 {blackVal}
               </span>
             </div>

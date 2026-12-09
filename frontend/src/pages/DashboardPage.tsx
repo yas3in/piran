@@ -61,6 +61,10 @@ export function DashboardPage({ t }: DashboardPageProps) {
     mutationFn: async ({ username, onlyReviewed }: { username: string; onlyReviewed: boolean }) =>
       piranApi.fetchChessComGames(username, onlyReviewed),
     onSuccess: (data) => {
+      queryClient.setQueryData(
+        ['chesscom-avatar', data.profile.username.toLowerCase()],
+        data.profile.avatar,
+      );
       setChessComResult(data);
       setChessComError(null);
     },
