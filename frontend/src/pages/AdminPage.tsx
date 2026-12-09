@@ -279,7 +279,7 @@ export function AdminPage({ t }: AdminPageProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-emerald-500/30 bg-[var(--accent-soft)] p-4">
+        <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
             <Gauge className="h-3.5 w-3.5" />
             <span>{t.adminEstimatedElo}</span>
@@ -463,7 +463,7 @@ export function AdminPage({ t }: AdminPageProps) {
               onClick={() => resetArena('white')}
               className={`rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
                 piranColor === 'white'
-                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
               }`}
             >
@@ -475,7 +475,7 @@ export function AdminPage({ t }: AdminPageProps) {
               onClick={() => resetArena('black')}
               className={`rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
                 piranColor === 'black'
-                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
               }`}
             >

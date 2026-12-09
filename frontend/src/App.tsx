@@ -62,7 +62,7 @@ export function App() {
               onClick={() => setPage('dashboard')}
               className="flex items-center gap-2 text-start"
             >
-              <span className="inline-flex items-center rounded-md bg-[#161b22] px-2 py-1 dark:bg-transparent dark:p-0">
+              <span className="inline-flex items-center rounded-md bg-[#313131] px-2 py-1 dark:bg-transparent dark:p-0">
                 <img
                   src="/logo.png"
                   alt={t.brandName}

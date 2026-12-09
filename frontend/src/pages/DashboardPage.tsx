@@ -98,7 +98,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-emerald-500/30 bg-[var(--accent-soft)] p-4">
+        <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] p-4">
           <div className="text-xs font-medium text-[var(--accent)]">{t.analyzedGamesStat}</div>
           <div className="tabular-nums mt-1 text-2xl font-semibold text-[var(--text-primary)]">
             {analyzedCount}

@@ -438,7 +438,7 @@ export function PlayPage({ t }: PlayPageProps) {
                 onClick={() => setColorPreference('white')}
                 className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'white'
-                    ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
@@ -449,7 +449,7 @@ export function PlayPage({ t }: PlayPageProps) {
                 onClick={() => setColorPreference('black')}
                 className={`rounded-md border px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'black'
-                    ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
@@ -460,7 +460,7 @@ export function PlayPage({ t }: PlayPageProps) {
                 onClick={() => setColorPreference('random')}
                 className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-2 text-xs font-medium ${
                   colorPreference === 'random'
-                    ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
@@ -498,7 +498,7 @@ export function PlayPage({ t }: PlayPageProps) {
                   onClick={() => setTimeControlId(tc.id)}
                   className={`rounded-md border px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
                     isSelected
-                      ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                      ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                   }`}
                 >

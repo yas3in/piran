@@ -32,7 +32,7 @@ const PIECE_SETS: PieceSet[] = ['maestro', 'cburnett', 'merida', 'alpha', 'staun
 const BOARD_PALETTES: Record<BoardTheme, { light: string; dark: string }> = {
   piran: {
     light: '#ffffff',
-    dark: '#386e6c',
+    dark: '#008080',
   },
   classic: {
     light: '#ebecd0',
@@ -243,7 +243,7 @@ export function ChessBoardPanel({
       {/* Board + Eval Bar (Always LTR for chess coordinates) */}
       <div className="flex items-stretch gap-2.5" dir="ltr">
         {/* Vertical Evaluation Bar */}
-        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#1f242c]">
+        <div className="relative flex w-7 shrink-0 flex-col overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[#313131]">
           <div
             className="mt-auto w-full bg-[#fffcfc] transition-all duration-300"
             style={{ height: `${whiteBarPct}%` }}
@@ -272,7 +272,7 @@ export function ChessBoardPanel({
 
                 let squareBg = isLight ? palette.light : palette.dark;
                 if (isSelected) {
-                  squareBg = '#6ee7b7';
+                  squareBg = '#fde047';
                 }
 
                 const coordColor = isLight ? palette.dark : palette.light;
@@ -284,7 +284,7 @@ export function ChessBoardPanel({
                     onClick={() => handleSquareClick(sq)}
                     aria-label={sq}
                     style={{ backgroundColor: squareBg }}
-                    className="relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
+                    className="relative flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
                   >
                     {/* Last move gold/yellow highlight: softer on origin square, stronger on destination */}
                     {(isLastFrom || isLastTo) && !isSelected && (
@@ -333,8 +333,8 @@ export function ChessBoardPanel({
                       <span
                         className={`pointer-events-none absolute rounded-full ${
                           piece
-                            ? 'h-[82%] w-[82%] border-4 border-emerald-600/50'
-                            : 'h-3 w-3 bg-emerald-800/45'
+                            ? 'h-[82%] w-[82%] border-4 border-black/35'
+                            : 'h-3 w-3 bg-black/25'
                         }`}
                       />
                     )}
@@ -409,12 +409,12 @@ export function ChessBoardPanel({
 
       {/* Exploration Banner */}
       {isExploring && (
-        <div className="flex items-center justify-between rounded-md border border-emerald-500/30 bg-[var(--accent-soft)] px-3 py-1.5 text-xs">
+        <div className="flex items-center justify-between rounded-md border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1.5 text-xs">
           <span className="font-medium text-[var(--accent)]">{t.exploringLine}</span>
           <button
             type="button"
             onClick={onResetExploration}
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium text-[var(--accent)] hover:bg-emerald-500/10"
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium text-[var(--accent)] hover:bg-[var(--accent)]/15"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {t.resetExploration}
@@ -498,7 +498,7 @@ export function ChessBoardPanel({
             onClick={onToggleBestMoveArrow}
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
               showBestMoveArrow
-                ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]'
                 : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
