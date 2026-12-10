@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
+import chess
 import numpy as np
 import torch
 from torch import nn
@@ -33,7 +34,50 @@ PROMOTION_MAP: dict[str, int] = {
 
 BOARD_CHANNELS = 17
 MOVE_VECTOR_DIM = 133
-TABULAR_DIM = 18
+TABULAR_DIM = 20
+
+_PIECE_CP = {
+    chess.PAWN: 100,
+    chess.KNIGHT: 300,
+    chess.BISHOP: 320,
+    chess.ROOK: 500,
+    chess.QUEEN: 900,
+    chess.KING: 20000,
+}
+
+
+def encode_sacrifice_features(fen_before: str | None, move_uci: str | None) -> tuple[float, float]:
+    """Detects tactical sacrifice candidates: (is_sacrifice_candidate, net_sacrificed_cp)."""
+    if not fen_before or not move_uci:
+        return 0.0, 0.0
+    try:
+        board = chess.Board(fen_before)
+        mv = chess.Move.from_uci(move_uci)
+        if mv not in board.legal_moves:
+            return 0.0, 0.0
+        moved_piece = board.piece_at(mv.from_square)
+        if moved_piece is None or moved_piece.piece_type == chess.KING:
+            return 0.0, 0.0
+        moved_cp = _PIECE_CP[moved_piece.piece_type]
+        captured = board.piece_at(mv.to_square)
+        captured_cp = _PIECE_CP[captured.piece_type] if captured is not None else 0
+        if board.is_en_passant(mv):
+            captured_cp = 100
+
+        mover_color = board.turn
+        board.push(mv)
+        opp_color = board.turn
+        attackers = board.attackers(opp_color, mv.to_square)
+        if not attackers:
+            return 0.0, 0.0
+        defenders = board.attackers(mover_color, mv.to_square)
+        min_attacker_cp = min(_PIECE_CP[board.piece_type_at(sq)] for sq in attackers)  # type: ignore[index]
+        net_loss = moved_cp - captured_cp
+        if net_loss > 0 and (min_attacker_cp < moved_cp or not defenders) and moved_cp >= 300:
+            return 1.0, float(net_loss)
+        return 0.0, 0.0
+    except Exception:
+        return 0.0, 0.0
 
 
 def square_to_index(sq: str) -> int | None:
@@ -119,7 +163,8 @@ def encode_samples(
     for i, s in enumerate(samples):
         boards[i] = encode_fen_planes(s.fen_before)
         moves[i] = encode_move_vector(s.move_uci)
-        tabs[i] = s.features.to_numeric_row()
+        sac_flag, sac_cp = encode_sacrifice_features(s.fen_before, s.move_uci)
+        tabs[i] = [*s.features.to_numeric_row(), sac_flag, sac_cp]
         if labels is not None and label_to_idx is not None:
             labels[i] = label_to_idx[s.label]
 
@@ -148,6 +193,7 @@ class PiranChessNetV2(nn.Module):
         num_classes: int = len(MOVE_CLASSES),
         hidden_dim: int = 608,
         dropout: float = 0.15,
+        tabular_dim: int = TABULAR_DIM,
     ) -> None:
         super().__init__()
         self.conv_stem = nn.Sequential(
@@ -162,7 +208,7 @@ class PiranChessNetV2(nn.Module):
             nn.Conv2d(128, 16, kernel_size=1),
             nn.GELU(),
         )
-        fusion_dim = (16 * 64 + 128) + MOVE_VECTOR_DIM + TABULAR_DIM  # 1303
+        fusion_dim = (16 * 64 + 128) + MOVE_VECTOR_DIM + tabular_dim
         self.input_fc = nn.Sequential(
             nn.Linear(fusion_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),

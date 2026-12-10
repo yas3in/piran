@@ -32,6 +32,7 @@ from .model_nn import (
     count_parameters,
     encode_fen_planes,
     encode_move_vector,
+    encode_sacrifice_features,
     encode_samples,
 )
 from .schema import DatasetSample, FEATURE_SCHEMA_VERSION, FeatureVector, MOVE_CLASSES
@@ -71,7 +72,7 @@ class FocalLoss(nn.Module):
 def _apply_feature_mode(tab: np.ndarray, feature_mode: Literal["hybrid", "position_only"]) -> np.ndarray:
     if feature_mode == "position_only" and tab.shape[1] > ENGINE_FEATURE_START_IDX:
         masked = tab.copy()
-        masked[:, ENGINE_FEATURE_START_IDX:] = 0.0
+        masked[:, ENGINE_FEATURE_START_IDX:18] = 0.0
         return masked
     return tab
 
@@ -153,6 +154,7 @@ def _train_neural_from_arrays(
     loss_mode: Literal["focal", "ce"] = "focal",
     focal_gamma: float = 2.0,
     feature_mode: Literal["hybrid", "position_only"] = "hybrid",
+    minority_target: int = 0,
     verbose: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any], Path]:
     torch.manual_seed(seed)
@@ -171,6 +173,21 @@ def _train_neural_from_arrays(
     va_tab_norm = (va_tab - feat_mean) / feat_std
     ev_tab_norm = (ev_tab - feat_mean) / feat_std
 
+    rng = np.random.default_rng(seed)
+    if minority_target > 0 and tr_y.size > 0:
+        extra_indices: list[np.ndarray] = []
+        for cls_idx in range(len(MOVE_CLASSES)):
+            cls_pos = np.where(tr_y == cls_idx)[0]
+            if 0 < cls_pos.size < minority_target:
+                need = min(minority_target - cls_pos.size, cls_pos.size * 8)
+                extra_indices.append(rng.choice(cls_pos, size=need, replace=True))
+        if extra_indices:
+            all_idx = np.concatenate([np.arange(tr_y.shape[0]), *extra_indices], axis=0)
+            tr_board = tr_board[all_idx]
+            tr_move = tr_move[all_idx]
+            tr_tab_norm = tr_tab_norm[all_idx]
+            tr_y = tr_y[all_idx]
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = PiranChessNetV2(num_classes=len(MOVE_CLASSES)).to(device)
     param_count = count_parameters(model)
@@ -186,7 +203,6 @@ def _train_neural_from_arrays(
 
     best_val_f1 = -1.0
     best_state = copy.deepcopy(model.state_dict())
-    rng = np.random.default_rng(seed)
     n_train = tr_y.shape[0]
     eff_batch = min(batch_size, max(1, n_train))
 
@@ -389,6 +405,7 @@ def train_and_evaluate(
     loss_mode: Literal["focal", "ce"] = "focal",
     focal_gamma: float = 2.0,
     feature_mode: Literal["hybrid", "position_only"] = "hybrid",
+    minority_target: int = 3000,
 ) -> dict[str, Any]:
     if len(samples) < 10:
         raise ValueError("At least 10 labeled samples are required to train")
@@ -461,6 +478,7 @@ def train_nn_streaming(
     loss_mode: Literal["focal", "ce"] = "focal",
     focal_gamma: float = 2.0,
     feature_mode: Literal["hybrid", "position_only"] = "hybrid",
+    minority_target: int = 3000,
 ) -> dict[str, Any]:
     """Two-pass streaming JSONL loader keeping RAM < 300 MB for large datasets."""
     path = Path(dataset_path)
@@ -539,7 +557,11 @@ def train_nn_streaming(
             gid = obj["game_id"]
             b = encode_fen_planes(obj.get("fen_before")).astype(np.uint8)
             m = encode_move_vector(obj.get("move_uci")).astype(np.uint8)
-            x = np.asarray(FeatureVector.dict_to_numeric_row(obj["features"]), dtype=np.float32)
+            sac_flag, sac_cp = encode_sacrifice_features(obj.get("fen_before"), obj.get("move_uci"))
+            x = np.asarray(
+                [*FeatureVector.dict_to_numeric_row(obj["features"]), sac_flag, sac_cp],
+                dtype=np.float32,
+            )
             y = label_to_idx[obj["label"]]
             if gid in train_ids:
                 i = pos[0]
@@ -576,6 +598,7 @@ def train_nn_streaming(
         loss_mode=loss_mode,
         focal_gamma=focal_gamma,
         feature_mode=feature_mode,
+        minority_target=minority_target,
         verbose=True,
     )
 
@@ -612,6 +635,12 @@ def main() -> None:
         help="Include engine features (hybrid) or mask them for leakage ablation (position_only)",
     )
     parser.add_argument(
+        "--minority-target",
+        type=int,
+        default=3000,
+        help="Oversample rare training classes (e.g. brilliant, miss) up to this target",
+    )
+    parser.add_argument(
         "--clean-dataset",
         action="store_true",
         help="Audit and fix legacy non-PV1 Best labels in-place before training",
@@ -636,6 +665,7 @@ def main() -> None:
             loss_mode=args.loss,
             focal_gamma=args.focal_gamma,
             feature_mode=args.feature_mode,
+            minority_target=args.minority_target,
         )
     else:
         samples = load_jsonl(args.dataset)
@@ -648,6 +678,7 @@ def main() -> None:
             loss_mode=args.loss,
             focal_gamma=args.focal_gamma,
             feature_mode=args.feature_mode,
+            minority_target=args.minority_target,
         )
     print(json.dumps(meta["metrics"], indent=2))
 

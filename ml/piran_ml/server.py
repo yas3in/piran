@@ -10,7 +10,12 @@ import numpy as np
 import torch
 from fastapi import FastAPI, HTTPException
 
-from .model_nn import PiranChessNetV2, encode_fen_planes, encode_move_vector
+from .model_nn import (
+    PiranChessNetV2,
+    encode_fen_planes,
+    encode_move_vector,
+    encode_sacrifice_features,
+)
 from .schema import (
     FEATURE_SCHEMA_VERSION,
     InferenceRequest,
@@ -39,14 +44,18 @@ def _load_artifact(resolved_dir: Path) -> tuple[str | None, Any, dict[str, Any]]
     if nn_path.exists():
         ckpt = torch.load(nn_path, map_location="cpu", weights_only=False)
         classes = list(ckpt.get("classes", MOVE_CLASSES))
-        model = PiranChessNetV2(num_classes=len(classes))
+        feat_mean = np.asarray(ckpt["feat_mean"], dtype=np.float32)
+        feat_std = np.asarray(ckpt["feat_std"], dtype=np.float32)
+        tabular_dim = int(feat_mean.shape[0])
+        model = PiranChessNetV2(num_classes=len(classes), tabular_dim=tabular_dim)
         model.load_state_dict(ckpt["state_dict"])
         model.eval()
         bundle = {
             "model": model,
             "classes": classes,
-            "feat_mean": np.asarray(ckpt["feat_mean"], dtype=np.float32),
-            "feat_std": np.asarray(ckpt["feat_std"], dtype=np.float32),
+            "feat_mean": feat_mean,
+            "feat_std": feat_std,
+            "tabular_dim": tabular_dim,
             "feature_mode": str(ckpt.get("feature_mode", "hybrid")),
         }
         return "nn", bundle, metadata
@@ -101,10 +110,14 @@ def create_app(artifact_dir: str | Path | None = None) -> FastAPI:
         if state["kind"] == "nn":
             board_t = torch.from_numpy(encode_fen_planes(req.fen_before)).unsqueeze(0)
             move_t = torch.from_numpy(encode_move_vector(req.move_uci)).unsqueeze(0)
-            if model_obj.get("feature_mode") == "position_only" and tab_row.shape[1] > 10:
-                tab_row = tab_row.copy()
-                tab_row[:, 10:] = 0.0
-            tab_norm = (tab_row - model_obj["feat_mean"]) / model_obj["feat_std"]
+            sac_flag, sac_cp = encode_sacrifice_features(req.fen_before, req.move_uci)
+            nn_tab = np.concatenate(
+                [tab_row, np.array([[sac_flag, sac_cp]], dtype=np.float32)], axis=1
+            )[:, : model_obj.get("tabular_dim", 20)]
+            if model_obj.get("feature_mode") == "position_only" and nn_tab.shape[1] > 10:
+                nn_tab = nn_tab.copy()
+                nn_tab[:, 10:18] = 0.0
+            tab_norm = (nn_tab - model_obj["feat_mean"]) / model_obj["feat_std"]
             tab_t = torch.from_numpy(tab_norm)
             with torch.no_grad():
                 logits = model_obj["model"](board_t, move_t, tab_t)
