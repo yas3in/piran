@@ -23,7 +23,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
   const [pgnText, setPgnText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [chessComUser, setChessComUser] = useState('');
-  const [reviewedOnly, setReviewedOnly] = useState(true);
+  const [reviewedOnly, setReviewedOnly] = useState(false);
   const [chessComResult, setChessComResult] = useState<ChessComPlayerGames | null>(null);
   const [chessComError, setChessComError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -61,6 +61,10 @@ export function DashboardPage({ t }: DashboardPageProps) {
     mutationFn: async ({ username, onlyReviewed }: { username: string; onlyReviewed: boolean }) =>
       piranApi.fetchChessComGames(username, onlyReviewed),
     onSuccess: (data) => {
+      queryClient.setQueryData(
+        ['chesscom-avatar', data.profile.username.toLowerCase()],
+        data.profile.avatar,
+      );
       setChessComResult(data);
       setChessComError(null);
     },
@@ -98,14 +102,14 @@ export function DashboardPage({ t }: DashboardPageProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-emerald-500/30 bg-[var(--accent-soft)] p-4">
+        <div className="rounded-lg bg-[var(--accent-soft)] p-4">
           <div className="text-xs font-medium text-[var(--accent)]">{t.analyzedGamesStat}</div>
           <div className="tabular-nums mt-1 text-2xl font-semibold text-[var(--text-primary)]">
             {analyzedCount}
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="text-xs font-medium text-[var(--text-muted)]">
             {t.averageAccuracyStat}
           </div>
@@ -114,7 +118,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="text-xs font-medium text-[var(--text-muted)]">{t.activeModelStat}</div>
           <div className="mt-1 truncate font-mono text-sm font-semibold text-[var(--text-primary)]">
             {modelQuery.data?.model_id ?? 'piran-rule-fallback'}
@@ -123,7 +127,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
       </div>
 
       {/* Chess.com Username Lookup */}
-      <section className="flex flex-col gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+      <section className="flex flex-col gap-3 rounded-lg bg-[var(--bg-surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <UserCheck className="h-4 w-4 text-[var(--accent)]" />
@@ -169,7 +173,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
             onChange={(e) => setChessComUser(e.target.value)}
             placeholder={t.chessComUsernamePlaceholder}
             dir="ltr"
-            className="min-w-[220px] flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="min-w-[220px] flex-1 rounded-md bg-[var(--bg-subtle)]/70 px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 dark:bg-[var(--bg-canvas)]"
           />
           <button
             type="submit"
@@ -184,7 +188,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
         <p className="text-[11px] text-[var(--text-muted)]">{t.chessComPublicApiNote}</p>
 
         {chessComError && (
-          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+          <div className="rounded-md bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
             {chessComError}
           </div>
         )}
@@ -196,7 +200,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                 <img
                   src={chessComResult.profile.avatar}
                   alt={chessComResult.profile.username}
-                  className="h-7 w-7 rounded-full border border-[var(--border-hairline)] object-cover"
+                  className="h-7 w-7 rounded-full object-cover"
                 />
               )}
               <span className="font-semibold text-[var(--text-primary)]" dir="ltr">
@@ -213,7 +217,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                 {t.chessComNoGames}
               </p>
             ) : (
-              <div className="max-h-64 divide-y divide-[var(--border-hairline)]/60 overflow-y-auto rounded-md border border-[var(--border-hairline)]">
+              <div className="max-h-96 space-y-1 overflow-y-auto rounded-md bg-[var(--bg-subtle)]/40 p-1.5 dark:bg-[var(--bg-canvas)]">
                 {chessComResult.games.map((g) => (
                   <div
                     key={g.url}
@@ -238,7 +242,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                       type="button"
                       disabled={analyzeMutation.isPending}
                       onClick={() => analyzeMutation.mutate(g.pgn)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)] disabled:opacity-40"
                     >
                       <Play className="h-3 w-3 text-[var(--accent)]" />
                       {t.analyzeButton}
@@ -254,7 +258,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
       {/* Main Grid: PGN Input + Recent Games */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* PGN Import */}
-        <section className="flex flex-col gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:col-span-7">
+        <section className="flex flex-col gap-3 rounded-lg bg-[var(--bg-surface)] p-4 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               {t.pgnInputTitle}
@@ -270,7 +274,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
               >
                 <FileUp className="h-3.5 w-3.5" />
                 {t.uploadPgnFile}
@@ -281,7 +285,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                   setPgnText(SAMPLE_PGN);
                   setErrorMsg(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
                 {t.loadSamplePgn}
@@ -295,11 +299,11 @@ export function DashboardPage({ t }: DashboardPageProps) {
             placeholder={t.pgnPlaceholder}
             rows={9}
             dir="ltr"
-            className="w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="w-full rounded-md bg-[var(--bg-subtle)]/70 p-3 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 dark:bg-[var(--bg-canvas)]"
           />
 
           {errorMsg && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+            <div className="rounded-md bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
               {errorMsg}
             </div>
           )}
@@ -316,7 +320,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                 id="piran-level-select"
                 value={analysisLevel}
                 onChange={(e) => setAnalysisLevel(e.target.value as AnalysisLevel)}
-                className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 dark:bg-[var(--bg-canvas)]"
               >
                 <option value="quick">{t.levels.quick}</option>
                 <option value="normal">{t.levels.normal}</option>
@@ -337,15 +341,15 @@ export function DashboardPage({ t }: DashboardPageProps) {
         </section>
 
         {/* Recent Games */}
-        <section className="flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:col-span-5">
-          <h2 className="border-b border-[var(--border-hairline)] pb-2.5 text-sm font-semibold text-[var(--text-primary)]">
+        <section className="flex flex-col rounded-lg bg-[var(--bg-surface)] p-4 lg:col-span-5">
+          <h2 className="pb-2.5 text-sm font-semibold text-[var(--text-primary)]">
             {t.recentGamesTitle}
           </h2>
 
           {games.length === 0 ? (
             <p className="py-8 text-center text-xs text-[var(--text-muted)]">{t.noGamesYet}</p>
           ) : (
-            <div className="mt-2 divide-y divide-[var(--border-hairline)]/60">
+            <div className="mt-2 space-y-1.5">
               {games.map((g) => (
                 <div
                   key={g.game_id}
@@ -373,7 +377,7 @@ export function DashboardPage({ t }: DashboardPageProps) {
                   <button
                     type="button"
                     onClick={() => openGame(g.game_id)}
-                    className="shrink-0 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                    className="shrink-0 rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)]"
                   >
                     {t.openReview}
                   </button>

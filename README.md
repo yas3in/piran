@@ -1,33 +1,44 @@
-# Piran (پیران) — Chess Analysis Platform
+# Piran (پیران) — Chess AI Ecosystem
 
-Independent web-based chess analysis platform inspired by Chess.com Game Review.
+Chess analysis platform and independent chess engine built around two decoupled AI systems sharing a Rust chess core (`shakmaty`).
 
 ## Architecture
 
-- **Backend**: Rust (`axum`, `sqlx`, PostgreSQL, Redis)
-- **Chess Engine**: Stockfish via UCI (`EngineAnalyzer` seam)
-- **Classification**: Hybrid rule-based + dedicated ML model (Python training → ONNX / independent inference seam)
+- **Chess Move Analyzer (`ml/` + `backend/src/classifier.rs`)**: Hybrid engine analysis (`Stockfish MultiPV=3`) + calibrated Expected Points rules + `PiranChessNetV2` (`2.00M` params, PyTorch + Focal Loss).
+- **Independent Chess Engine (`backend/src/piran_engine.rs`, `backend/src/bin/piran_uci.rs`)**: Standalone CPU search engine (`Alpha-Beta`, `PVS`, `Iterative Deepening`, `Transposition Table`, `Quiescence`, `NMP`, `LMR`, `Tapered HCE`) with full **UCI** protocol support.
+- **Backend**: Rust (`axum`, `sqlx`, PostgreSQL)
 - **Frontend**: React + TypeScript + Vite + Tailwind CSS
 
 ## Quick Start
 
-Run the full app (Backend + Frontend + ML Inference if trained) with a single command:
+Run the full app (Backend + Frontend + ML Inference if trained):
 
 ```bash
 ./scripts/dev.sh
 # or: make dev
 ```
 
-Collect & train the ML model from Chess.com games with a single command:
+Run the standalone UCI engine binary:
 
 ```bash
-./scripts/train_ml.sh yas3in_official
-# or: make train USER=yas3in_official
+cd backend && cargo run --release --bin piran_uci
+```
+
+Clean dataset & train `PiranChessNetV2` with Focal Loss:
+
+```bash
+cd ml && .venv/bin/python -m piran_ml.train \
+  --dataset data/labeled_games.jsonl \
+  --out artifacts/current \
+  --version 2.2.0 --dataset-version v2.2 \
+  --model-type nn --loss focal --clean-dataset
 ```
 
 ## Documentation
 
+- [Technical Deep Dive (Persian)](./docs/TECHNICAL_DEEP_DIVE.md)
+- [Model Benchmark & Engine Report (Persian)](./docs/MODEL_BENCHMARK.md)
+- [Product & Technical Specification](./docs/SPEC.md)
 - [Domain Glossary](./GLOSSARY.md)
 - [Architecture Decision Records](./docs/adr/)
 - [Coding Standards](./CODING_STANDARDS.md)
-- [Product & Technical Specification](./docs/SPEC.md)

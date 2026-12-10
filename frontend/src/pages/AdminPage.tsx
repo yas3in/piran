@@ -31,8 +31,65 @@ interface ArenaMove {
   evaluation: WhiteEvaluation;
 }
 
+type ArenaResultReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'threefold'
+  | 'insufficient'
+  | 'fifty_moves'
+  | 'move_limit'
+  | 'draw';
+
+interface ArenaResult {
+  score: '1 - 0' | '0 - 1' | '½ - ½';
+  pgnResult: '1-0' | '0-1' | '1/2-1/2';
+  winner: ArenaActor | 'draw';
+  reason: ArenaResultReason;
+}
+
+const MAX_ARENA_PLIES = 400; // 200 full moves safety circuit-breaker (chess 50-move / threefold rules usually trigger earlier)
 const INITIAL_FEN = new Chess().fen();
 const INITIAL_EVAL: WhiteEvaluation = { type: 'centipawns', value: 0 };
+
+function resolveArenaOutcome(
+  moves: ArenaMove[],
+  piranColor: PlayerColor,
+  engineReportedGameOver: boolean,
+  engineReportedCheckmate: boolean,
+): ArenaResult | null {
+  const probe = new Chess();
+  for (const m of moves) {
+    probe.move(m.san);
+  }
+
+  if (engineReportedCheckmate || probe.isCheckmate()) {
+    const winningColor: PlayerColor = moves.length % 2 === 1 ? 'white' : 'black';
+    const winner: ArenaActor = winningColor === piranColor ? 'piran_model' : 'stockfish_max';
+    return {
+      score: winningColor === 'white' ? '1 - 0' : '0 - 1',
+      pgnResult: winningColor === 'white' ? '1-0' : '0-1',
+      winner,
+      reason: 'checkmate',
+    };
+  }
+
+  if (probe.isStalemate()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'stalemate' };
+  }
+  if (probe.isThreefoldRepetition()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'threefold' };
+  }
+  if (probe.isInsufficientMaterial()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'insufficient' };
+  }
+  if (probe.isDrawByFiftyMoves()) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'fifty_moves' };
+  }
+  if (probe.isDraw() || engineReportedGameOver) {
+    return { score: '½ - ½', pgnResult: '1/2-1/2', winner: 'draw', reason: 'draw' };
+  }
+  return null;
+}
 
 export function AdminPage({ t }: AdminPageProps) {
   const queryClient = useQueryClient();
@@ -51,8 +108,27 @@ export function AdminPage({ t }: AdminPageProps) {
   const [viewPly, setViewPly] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
+  const [arenaResult, setArenaResult] = useState<ArenaResult | null>(null);
   const [arenaError, setArenaError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const sessionRef = useRef(0);
+  const arenaMovesRef = useRef<ArenaMove[]>([]);
+
+  const arenaReasonLabels: Record<ArenaResultReason, string> = {
+    checkmate: t.arenaReasonCheckmate,
+    stalemate: t.arenaReasonStalemate,
+    threefold: t.arenaReasonThreefold,
+    insufficient: t.arenaReasonInsufficient,
+    fifty_moves: t.arenaReasonFiftyMoves,
+    move_limit: t.arenaReasonMoveLimit,
+    draw: t.drawMessage,
+  };
+
+  const arenaWinnerLabels: Record<ArenaActor | 'draw', string> = {
+    piran_model: t.arenaPiranWon,
+    stockfish_max: t.arenaStockfishWon,
+    draw: t.arenaDrawResult,
+  };
 
   const benchmarkQuery = useQuery({
     queryKey: ['admin-benchmark'],
@@ -71,23 +147,45 @@ export function AdminPage({ t }: AdminPageProps) {
     sideToMove === piranColor ? 'piran_model' : 'stockfish_max';
 
   const stepMutation = useMutation({
-    mutationFn: ({ fen, actor }: { fen: string; actor: ArenaActor }) =>
-      piranApi.arenaStep(fen, actor),
-    onSuccess: (res) => {
-      setArenaMoves((prev) => {
-        const next = [
-          ...prev,
-          {
-            san: res.move_san,
-            uci: res.move_uci,
-            fenAfter: res.fen_after,
-            evaluation: res.white_evaluation,
-          },
-        ];
-        setViewPly(next.length);
-        return next;
-      });
-      if (res.is_game_over) {
+    mutationFn: async ({
+      fen,
+      actor,
+      sessionId,
+    }: {
+      fen: string;
+      actor: ArenaActor;
+      sessionId: number;
+    }) => {
+      const res = await piranApi.arenaStep(fen, actor);
+      return { res, sessionId };
+    },
+    onSuccess: ({ res, sessionId }) => {
+      if (sessionId !== sessionRef.current) return;
+      const next = [
+        ...arenaMovesRef.current,
+        {
+          san: res.move_san,
+          uci: res.move_uci,
+          fenAfter: res.fen_after,
+          evaluation: res.white_evaluation,
+        },
+      ];
+      arenaMovesRef.current = next;
+      setArenaMoves(next);
+      setViewPly(next.length);
+
+      const outcome = resolveArenaOutcome(next, piranColor, res.is_game_over, res.is_checkmate);
+      if (outcome) {
+        setArenaResult(outcome);
+        setIsGameOver(true);
+        setIsRunning(false);
+      } else if (next.length >= MAX_ARENA_PLIES) {
+        setArenaResult({
+          score: '½ - ½',
+          pgnResult: '1/2-1/2',
+          winner: 'draw',
+          reason: 'move_limit',
+        });
         setIsGameOver(true);
         setIsRunning(false);
       }
@@ -101,12 +199,20 @@ export function AdminPage({ t }: AdminPageProps) {
 
   useEffect(() => {
     if (!isRunning || isGameOver || stepMutation.isPending) return;
-    if (arenaMoves.length >= 160) {
+    if (arenaMoves.length >= MAX_ARENA_PLIES) {
+      setArenaResult({
+        score: '½ - ½',
+        pgnResult: '1/2-1/2',
+        winner: 'draw',
+        reason: 'move_limit',
+      });
+      setIsGameOver(true);
       setIsRunning(false);
       return;
     }
+    const activeSession = sessionRef.current;
     timerRef.current = window.setTimeout(() => {
-      stepMutation.mutate({ fen: latestFen, actor: currentActor });
+      stepMutation.mutate({ fen: latestFen, actor: currentActor, sessionId: activeSession });
     }, 350);
     return () => {
       if (timerRef.current !== null) {
@@ -116,12 +222,15 @@ export function AdminPage({ t }: AdminPageProps) {
   }, [isRunning, isGameOver, stepMutation.isPending, latestFen, currentActor, arenaMoves.length]);
 
   const resetArena = (nextColor: PlayerColor = piranColor) => {
+    sessionRef.current += 1;
+    arenaMovesRef.current = [];
     setIsRunning(false);
     setPiranColor(nextColor);
     setOrientation(nextColor);
     setArenaMoves([]);
     setViewPly(0);
     setIsGameOver(false);
+    setArenaResult(null);
     setArenaError(null);
   };
 
@@ -136,6 +245,8 @@ export function AdminPage({ t }: AdminPageProps) {
         piranColor === 'white' ? 'Piran ML Model' : 'Stockfish Max',
         'Black',
         piranColor === 'black' ? 'Piran ML Model' : 'Stockfish Max',
+        'Result',
+        arenaResult?.pgnResult ?? '*',
       );
       const created = await piranApi.createGame(game.pgn());
       const started = await piranApi.startAnalysis(created.game_id, analysisLevel);
@@ -168,7 +279,7 @@ export function AdminPage({ t }: AdminPageProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-emerald-500/30 bg-[var(--accent-soft)] p-4">
+        <div className="rounded-lg bg-[var(--accent-soft)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
             <Gauge className="h-3.5 w-3.5" />
             <span>{t.adminEstimatedElo}</span>
@@ -178,7 +289,7 @@ export function AdminPage({ t }: AdminPageProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
             <Cpu className="h-3.5 w-3.5" />
             <span>{t.adminExactAgreement}</span>
@@ -188,7 +299,7 @@ export function AdminPage({ t }: AdminPageProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
             <Activity className="h-3.5 w-3.5" />
             <span>{t.adminMacroF1}</span>
@@ -198,7 +309,7 @@ export function AdminPage({ t }: AdminPageProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-lg bg-[var(--bg-surface)] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-muted)]">
             <Database className="h-3.5 w-3.5" />
             <span>{t.adminDatasetSize}</span>
@@ -212,15 +323,15 @@ export function AdminPage({ t }: AdminPageProps) {
       {/* Model Parameters + Stockfish Comparison */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Parameters & Hyperparameters */}
-        <section className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:col-span-5">
-          <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] pb-2.5">
+        <section className="rounded-lg bg-[var(--bg-surface)] p-4 lg:col-span-5">
+          <div className="flex items-center gap-2 pb-2.5">
             <Sliders className="h-4 w-4 text-[var(--accent)]" />
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               {t.adminModelParams}
             </h2>
           </div>
 
-          <div className="mt-3 divide-y divide-[var(--border-hairline)]/50 text-xs">
+          <div className="mt-3 space-y-1 text-xs">
             <div className="flex items-center justify-between py-2">
               <span className="text-[var(--text-muted)]">Active Runtime Model</span>
               <span className="font-mono font-semibold text-[var(--text-primary)]" dir="ltr">
@@ -254,8 +365,8 @@ export function AdminPage({ t }: AdminPageProps) {
         </section>
 
         {/* Per-Class F1 Horizontal Bars */}
-        <section className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:col-span-7">
-          <h2 className="border-b border-[var(--border-hairline)] pb-2.5 text-sm font-semibold text-[var(--text-primary)]">
+        <section className="rounded-lg bg-[var(--bg-surface)] p-4 lg:col-span-7">
+          <h2 className="pb-2.5 text-sm font-semibold text-[var(--text-primary)]">
             {t.adminPerClassMetrics}
           </h2>
 
@@ -290,13 +401,13 @@ export function AdminPage({ t }: AdminPageProps) {
 
       {/* Confusion Matrix */}
       {metrics && classLabels.length > 0 && (
-        <section className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+        <section className="overflow-x-auto rounded-lg bg-[var(--bg-surface)] p-4">
           <h2 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
             {t.adminConfusionMatrix}
           </h2>
-          <table className="w-full border-collapse text-xs" dir="ltr">
+          <table className="w-full text-xs" dir="ltr">
             <thead>
-              <tr className="border-b border-[var(--border-hairline)] text-[var(--text-muted)]">
+              <tr className="bg-[var(--bg-subtle)]/50 text-[var(--text-muted)]">
                 <th className="px-2 py-1.5 text-left font-mono">True \ Pred</th>
                 {classLabels.map((lbl) => (
                   <th key={lbl} className="px-2 py-1.5 text-right font-mono">
@@ -305,7 +416,7 @@ export function AdminPage({ t }: AdminPageProps) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]/40">
+            <tbody className="[&>tr:nth-child(even)]:bg-[var(--bg-subtle)]/25">
               {metrics.confusion_matrix.map((row, rIdx) => (
                 <tr key={classLabels[rIdx]}>
                   <td className="px-2 py-1.5 font-mono font-semibold text-[var(--text-primary)]">
@@ -333,8 +444,8 @@ export function AdminPage({ t }: AdminPageProps) {
       )}
 
       {/* Live Arena: Piran Model vs Stockfish (Max Level) */}
-      <section className="flex flex-col gap-4 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+      <section className="flex flex-col gap-4 rounded-lg bg-[var(--bg-surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
           <div>
             <div className="flex items-center gap-2">
               <Swords className="h-4 w-4 text-[var(--accent)]" />
@@ -350,10 +461,10 @@ export function AdminPage({ t }: AdminPageProps) {
               type="button"
               disabled={isRunning || arenaMoves.length > 0}
               onClick={() => resetArena('white')}
-              className={`rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
+              className={`rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
                 piranColor === 'white'
-                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                  ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
               }`}
             >
               {t.arenaPiranWhite}
@@ -362,10 +473,10 @@ export function AdminPage({ t }: AdminPageProps) {
               type="button"
               disabled={isRunning || arenaMoves.length > 0}
               onClick={() => resetArena('black')}
-              className={`rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
+              className={`rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
                 piranColor === 'black'
-                  ? 'border-emerald-500/40 bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
+                  ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:opacity-85'
               }`}
             >
               {t.arenaPiranBlack}
@@ -384,7 +495,7 @@ export function AdminPage({ t }: AdminPageProps) {
             <button
               type="button"
               onClick={() => resetArena(piranColor)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:opacity-85"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               {t.arenaReset}
@@ -406,6 +517,7 @@ export function AdminPage({ t }: AdminPageProps) {
               selectedPlyIndex={viewPly}
               pieceSet={pieceSet}
               boardTheme={boardTheme}
+              allowMoveColor="none"
               t={t}
               onSelectPly={(idx) =>
                 setViewPly(Math.max(0, Math.min(arenaMoves.length, idx)))
@@ -422,30 +534,52 @@ export function AdminPage({ t }: AdminPageProps) {
           </div>
 
           <div className="flex flex-col gap-3 lg:col-span-5">
-            <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs">
+            <div className="rounded-md bg-[var(--bg-subtle)] px-3 py-2 text-xs">
               {stepMutation.isPending ? (
                 <span className="inline-flex items-center gap-2 text-[var(--text-primary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
                   {currentActor === 'piran_model' ? t.arenaPiranTurn : t.arenaStockfishTurn}
                 </span>
               ) : isGameOver ? (
-                <span className="font-semibold text-[var(--accent)]">{t.gameOverLabel}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--accent)]">
+                    {arenaResult ? arenaWinnerLabels[arenaResult.winner] : t.gameOverLabel}
+                    {arenaResult && (
+                      <span className="font-normal text-[var(--text-secondary)]">
+                        {' '}
+                        · {arenaReasonLabels[arenaResult.reason]}
+                      </span>
+                    )}
+                  </span>
+                  {arenaResult && (
+                    <span
+                      dir="ltr"
+                      className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-xs font-bold text-[var(--accent)]"
+                    >
+                      {arenaResult.score}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="text-[var(--text-secondary)]">
-                  {currentActor === 'piran_model' ? t.arenaPiranWhite : 'Stockfish Max'} · Ply{' '}
-                  {arenaMoves.length}
+                  {currentActor === 'piran_model'
+                    ? piranColor === 'white'
+                      ? t.arenaPiranWhite
+                      : t.arenaPiranBlack
+                    : 'Stockfish Max'}{' '}
+                  · Ply {arenaMoves.length}
                 </span>
               )}
             </div>
 
             {arenaError && (
-              <div className="rounded border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+              <div className="rounded bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
                 {arenaError}
               </div>
             )}
 
             <div
-              className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-sm"
+              className="flex max-h-64 flex-wrap gap-1.5 overflow-y-auto rounded-md bg-[var(--bg-subtle)]/55 p-2.5 font-mono text-sm dark:bg-[var(--bg-canvas)]"
               dir="ltr"
             >
               {arenaMoves.length === 0 ? (

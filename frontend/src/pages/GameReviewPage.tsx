@@ -131,61 +131,57 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     ? null
     : selectedClassifiedPly?.analysis.actual_move_uci ?? fallbackPly?.uci ?? null;
 
-  const bestMoveUci = explorationFen
-    ? null
-    : selectedClassifiedPly?.analysis.best_move_uci ?? null;
+  const bestMoveUci =
+    explorationFen || selectedClassifiedPly?.classification.classification === 'best'
+      ? null
+      : selectedClassifiedPly?.analysis.best_move_uci ?? null;
 
   const currentEval: WhiteEvaluation = selectedClassifiedPly?.analysis.evaluation_after ?? {
     type: 'centipawns',
     value: 0,
   };
 
+  const showJobBanner = Boolean(jobQuery.data && jobQuery.data.status !== 'completed');
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5">
-      {/* Header + Live Job Progress */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
-        <div>
-          <h1 className="text-sm font-semibold text-[var(--text-primary)]">
-            {game ? `${game.headers.white} vs ${game.headers.black}` : t.navReview}
-          </h1>
-          {game?.headers.event && (
-            <p className="text-xs text-[var(--text-muted)]">{game.headers.event}</p>
-          )}
-        </div>
-
-        {jobQuery.data && jobQuery.data.status === 'failed' && (
-          <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400">
-            <span className="font-semibold">{t.jobStatuses.failed}: </span>
-            <span className="font-mono" dir="ltr">
-              {jobQuery.data.error_message ?? 'Unknown error'}
-            </span>
-          </div>
-        )}
-
-        {jobQuery.data &&
-          jobQuery.data.status !== 'completed' &&
-          jobQuery.data.status !== 'failed' && (
-          <div className="flex items-center gap-3">
-            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">
-                  {t.jobStatuses[jobQuery.data.status]}
-                </span>
-                <span className="tabular-nums font-mono text-[var(--accent)]">
-                  {jobQuery.data.progress}%
-                </span>
-              </div>
-              <div className="h-1.5 w-36 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                <div
-                  className="h-full bg-[var(--accent)] transition-all duration-300"
-                  style={{ width: `${jobQuery.data.progress}%` }}
-                />
-              </div>
+      {/* Live Job Progress or Error Banner (only visible while analyzing or failed) */}
+      {showJobBanner && (
+        <div className="flex flex-col gap-2">
+          {jobQuery.data && jobQuery.data.status === 'failed' && (
+            <div className="rounded-lg bg-rose-500/10 px-4 py-2 text-xs text-rose-400">
+              <span className="font-semibold">{t.jobStatuses.failed}: </span>
+              <span className="font-mono" dir="ltr">
+                {jobQuery.data.error_message ?? 'Unknown error'}
+              </span>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {jobQuery.data &&
+            jobQuery.data.status !== 'completed' &&
+            jobQuery.data.status !== 'failed' && (
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)] px-4 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                  <span className="text-xs font-medium text-[var(--text-primary)]">
+                    {t.jobStatuses[jobQuery.data.status]}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-1.5 w-36 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all duration-300"
+                      style={{ width: `${jobQuery.data.progress}%` }}
+                    />
+                  </div>
+                  <span className="tabular-nums font-mono text-xs font-semibold text-[var(--accent)]">
+                    {jobQuery.data.progress}%
+                  </span>
+                </div>
+              </div>
+            )}
+        </div>
+      )}
 
       {/* Main Responsive Layout */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -214,7 +210,7 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
           />
 
           {/* Mobile Tab Switcher */}
-          <div className="flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 lg:hidden">
+          <div className="flex rounded-lg bg-[var(--bg-surface)] p-1 lg:hidden">
             {(['moves', 'engine', 'stats'] as const).map((tab) => (
               <button
                 key={tab}

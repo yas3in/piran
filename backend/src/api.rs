@@ -15,16 +15,14 @@ use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
-use crate::analysis::AnalyzedPly;
 use crate::chess::Position;
 use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeChessComClient};
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
-use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus, MoveClassification};
+use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
 use crate::engine::{
-    BotMoveRequest, EngineAnalyzer, EngineSearchRequest, FakeEngineAdapter, WhiteEvaluation,
+    BotMoveRequest, EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation,
 };
-use crate::features::extract_features;
 use crate::jobs::{InMemoryJobQueue, JobError};
 use crate::ml_client::{MlClientError, ModelMetadata, MoveClassifierModel, RuleFallbackModel};
 use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
@@ -47,6 +45,7 @@ pub struct AppState {
     pub engine: Arc<dyn EngineAnalyzer>,
     pub model: Arc<dyn MoveClassifierModel>,
     pub chesscom: Arc<dyn ChessComClient>,
+    pub piran_search: Arc<tokio::sync::Mutex<crate::piran_engine::SearchEngine>>,
     pub pgn_limits: PgnLimits,
 }
 
@@ -66,6 +65,14 @@ impl AppState {
             engine,
             model,
             chesscom,
+            piran_search: Arc::new(tokio::sync::Mutex::new({
+                let mut s = crate::piran_engine::SearchEngine::new();
+                let threads = std::thread::available_parallelism()
+                    .map(|n| n.get().min(4))
+                    .unwrap_or(2);
+                s.set_threads(threads);
+                s
+            })),
             pgn_limits,
         }
     }
@@ -560,120 +567,38 @@ async fn arena_step_handler(
             }))
         }
         ArenaActor::PiranModel => {
-            let legal_ucis = pos.legal_uci_moves();
-            let engine_eval = state
-                .engine
-                .analyze_position(EngineSearchRequest {
-                    fen: payload.fen.clone(),
-                    side_to_move,
-                    level: AnalysisLevel::Quick,
-                    multi_pv: 3,
-                })
-                .await
-                .map_err(|err| ApiError::Internal(err.to_string()))?;
+            let fen_for_search = payload.fen.clone();
+            let search_lock = Arc::clone(&state.piran_search);
+            let search_res = tokio::task::spawn_blocking(move || {
+                let mut engine = search_lock.blocking_lock();
+                crate::piran_engine::search_position_fen_with(
+                    &mut engine,
+                    &fen_for_search,
+                    crate::piran_engine::SearchLimits {
+                        max_depth: 10,
+                        time_limit_ms: Some(900),
+                    },
+                )
+            })
+            .await
+            .map_err(|err| ApiError::Internal(err.to_string()))?
+            .map_err(ApiError::Internal)?;
 
-            let eval_before = engine_eval
-                .lines
-                .first()
-                .map(|l| l.white_evaluation)
-                .unwrap_or(WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(
-                    0,
-                )));
-
-            let mut best_choice: Option<(String, f64)> = None;
-            // Score candidate moves (engine top lines + sample of legal moves) using the trained ML model
-            let mut candidates: Vec<String> = engine_eval
-                .lines
-                .iter()
-                .map(|l| l.best_move_uci.clone())
-                .collect();
-            for uci in legal_ucis.into_iter().take(10) {
-                if !candidates.contains(&uci) {
-                    candidates.push(uci);
-                }
-            }
-
-            for cand_uci in candidates {
-                let mut probe = pos.clone();
-                let Ok(applied) = probe.play_uci(&cand_uci) else {
-                    continue;
-                };
-                let best_line = engine_eval.lines.first();
-                let best_uci = best_line
-                    .map(|l| l.best_move_uci.clone())
-                    .unwrap_or_else(|| cand_uci.clone());
-                let is_top = cand_uci == best_uci;
-                let cpl = if is_top { 0 } else { 35 };
-                let ep_loss = if is_top { 0.0 } else { 0.04 };
-
-                let synthetic_ply = AnalyzedPly {
-                    ply_index: 1,
-                    move_number: applied.fullmove_number,
-                    player_color: applied.player_color,
-                    fen_before: applied.fen_before,
-                    fen_after: applied.fen_after,
-                    actual_move_san: applied.san,
-                    actual_move_uci: cand_uci.clone(),
-                    best_move_uci: best_uci,
-                    evaluation_before: eval_before,
-                    evaluation_after: eval_before,
-                    centipawn_loss: cpl,
-                    expected_points_loss: ep_loss,
-                    search_depth: best_line.map(|l| l.depth).unwrap_or(10),
-                    nodes: best_line.map(|l| l.nodes).unwrap_or(0),
-                    principal_variation: best_line
-                        .map(|l| l.principal_variation.clone())
-                        .unwrap_or_default(),
-                    candidate_lines: engine_eval.lines.clone(),
-                };
-
-                let fv = extract_features(&synthetic_ply);
-                let probs = state.model.predict(&fv).await?;
-                let score = probs
-                    .distribution
-                    .get(&MoveClassification::Best)
-                    .copied()
-                    .unwrap_or(0.0)
-                    + probs
-                        .distribution
-                        .get(&MoveClassification::Brilliant)
-                        .copied()
-                        .unwrap_or(0.0)
-                    + probs
-                        .distribution
-                        .get(&MoveClassification::Great)
-                        .copied()
-                        .unwrap_or(0.0)
-                    + 0.5
-                        * probs
-                            .distribution
-                            .get(&MoveClassification::Excellent)
-                            .copied()
-                            .unwrap_or(0.0);
-
-                if best_choice
-                    .as_ref()
-                    .is_none_or(|(_, best_s)| score > *best_s)
-                {
-                    best_choice = Some((cand_uci, score));
-                }
-            }
-
-            let (chosen_uci, chosen_score) = best_choice
-                .ok_or_else(|| ApiError::Internal("no legal move scored".to_string()))?;
             let applied = pos
-                .play_uci(&chosen_uci)
+                .play_uci(&search_res.best_move_uci)
                 .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+            let normalized_score = ((search_res.score_cp as f64) / 400.0).tanh() * 0.5 + 0.5;
 
             Ok(Json(ArenaStepResponse {
                 move_uci: applied.uci,
                 move_san: applied.san,
                 fen_after: applied.fen_after,
-                white_evaluation: eval_before,
+                white_evaluation: search_res.white_eval,
                 is_check: pos.is_check(),
                 is_checkmate: pos.is_checkmate(),
                 is_game_over: pos.is_game_over(),
-                model_score: Some(chosen_score),
+                model_score: Some(normalized_score),
             }))
         }
     }
@@ -770,6 +695,7 @@ async fn get_admin_benchmark(State(state): State<AppState>) -> Json<AdminBenchma
 struct ChessComGamesQuery {
     #[serde(default)]
     reviewed_only: bool,
+    limit: Option<usize>,
 }
 
 async fn fetch_chesscom_player_games(
@@ -777,10 +703,11 @@ async fn fetch_chesscom_player_games(
     Path(username): Path<String>,
     Query(query): Query<ChessComGamesQuery>,
 ) -> Result<Json<ChessComPlayerGames>, ApiError> {
-    let mut data = state.chesscom.fetch_player_games(&username, 30).await?;
-    if query.reviewed_only {
-        data.games.retain(|g| g.has_chesscom_review);
-    }
+    let max_games = query.limit.unwrap_or(50).clamp(1, 100);
+    let data = state
+        .chesscom
+        .fetch_player_games(&username, max_games, query.reviewed_only)
+        .await?;
     Ok(Json(data))
 }
 
@@ -976,13 +903,13 @@ mod tests {
         assert_eq!(all_res.status(), StatusCode::OK);
         let all_bytes = to_bytes(all_res.into_body(), 1024 * 64).await.unwrap();
         let all_json: serde_json::Value = serde_json::from_slice(&all_bytes).unwrap();
-        assert_eq!(all_json["games"].as_array().unwrap().len(), 2);
+        assert_eq!(all_json["games"].as_array().unwrap().len(), 3);
 
         let rev_res = app
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri("/api/v1/chesscom/players/hikaru/games?reviewed_only=true")
+                    .uri("/api/v1/chesscom/players/hikaru/games?reviewed_only=true&limit=2")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -991,8 +918,9 @@ mod tests {
         assert_eq!(rev_res.status(), StatusCode::OK);
         let rev_bytes = to_bytes(rev_res.into_body(), 1024 * 64).await.unwrap();
         let rev_json: serde_json::Value = serde_json::from_slice(&rev_bytes).unwrap();
-        assert_eq!(rev_json["games"].as_array().unwrap().len(), 1);
+        assert_eq!(rev_json["games"].as_array().unwrap().len(), 2);
         assert_eq!(rev_json["games"][0]["has_chesscom_review"], true);
+        assert_eq!(rev_json["games"][1]["has_chesscom_review"], true);
 
         let missing_res = app
             .oneshot(

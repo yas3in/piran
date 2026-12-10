@@ -132,7 +132,7 @@ impl SearchBudget {
         match level {
             AnalysisLevel::Quick => Self {
                 depth: 12,
-                movetime_ms: 150,
+                movetime_ms: 400,
                 timeout_ms: 5_000,
             },
             AnalysisLevel::Normal => Self {

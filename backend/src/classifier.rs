@@ -54,40 +54,135 @@ impl HybridClassifier {
         &self,
         features: &FeatureVector,
     ) -> Result<ClassificationResult, ClassifierError> {
-        let probs = self.model.predict(features).await?;
-        let (ml_prediction, ml_confidence) = probs.top_prediction();
+        self.classify_with_context(features, None, None).await
+    }
 
-        let (rule_class, rule_code) =
-            classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
+    pub async fn classify_with_context(
+        &self,
+        features: &FeatureVector,
+        fen_before: Option<&str>,
+        move_uci: Option<&str>,
+    ) -> Result<ClassificationResult, ClassifierError> {
+        let probs = self
+            .model
+            .predict_with_context(features, fen_before, move_uci)
+            .await?;
+        Ok(finalize_classification(features, probs, fen_before))
+    }
+}
 
-        let mut reasons = vec![ClassificationReason {
-            code: rule_code.to_string(),
-            source: ReasonSource::Rule,
-        }];
+fn eval_for_player(white_cp: i32, fen_before: Option<&str>) -> i32 {
+    let is_black = fen_before
+        .and_then(|f| f.split_whitespace().nth(1))
+        .is_some_and(|turn| turn == "b");
+    if is_black {
+        -white_cp
+    } else {
+        white_cp
+    }
+}
 
-        // Deterministic guardrails always anchor the final decision; ML prediction is
-        // recorded and boosts confidence when both agree.
-        let confidence = if ml_prediction == rule_class {
-            reasons.push(ClassificationReason {
-                code: "ml_model_agrees".to_string(),
-                source: ReasonSource::Model,
-            });
-            ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0)
-        } else {
-            reasons.push(ClassificationReason {
-                code: "ml_model_advisory_overridden_by_engine_rule".to_string(),
-                source: ReasonSource::Model,
-            });
-            0.75
-        };
+fn severity_rank(cls: MoveClassification) -> Option<i8> {
+    match cls {
+        MoveClassification::Best => Some(0),
+        MoveClassification::Excellent => Some(1),
+        MoveClassification::Good => Some(2),
+        MoveClassification::Inaccuracy => Some(3),
+        MoveClassification::Mistake => Some(4),
+        MoveClassification::Blunder => Some(5),
+        MoveClassification::Brilliant | MoveClassification::Great | MoveClassification::Miss => None,
+    }
+}
 
-        Ok(ClassificationResult {
-            classification: rule_class,
-            confidence,
+fn finalize_classification(
+    features: &FeatureVector,
+    probs: crate::ml_client::ClassProbabilities,
+    fen_before: Option<&str>,
+) -> ClassificationResult {
+    let (ml_prediction, ml_confidence) = probs.top_prediction();
+
+    let (rule_class, rule_code) =
+        classify_by_ep_loss(features.is_best_move, features.expected_points_loss);
+
+    let mut reasons = vec![ClassificationReason {
+        code: rule_code.to_string(),
+        source: ReasonSource::Rule,
+    }];
+
+    let eval_before_player = eval_for_player(features.evaluation_before_white_cp.0, fen_before);
+    let eval_after_player = eval_for_player(features.evaluation_after_white_cp.0, fen_before);
+
+    // Tactical highlight classes (Brilliant, Great, Miss) come from the trained ML model
+    // gated by deterministic expected-points and position guardrails.
+    let ml_allowed = match ml_prediction {
+        MoveClassification::Brilliant => {
+            ml_confidence >= 0.45
+                && (features.is_best_move || features.expected_points_loss <= 0.03)
+                && eval_before_player <= 350
+                && eval_after_player >= -50
+        }
+        MoveClassification::Great => {
+            ml_confidence >= 0.45
+                && (features.is_best_move || features.expected_points_loss <= 0.025)
+                && eval_before_player <= 450
+        }
+        MoveClassification::Miss => {
+            ml_confidence >= 0.45
+                && !features.is_best_move
+                && features.expected_points_loss >= 0.08
+        }
+        _ => {
+            if features.is_best_move {
+                ml_prediction == MoveClassification::Best
+            } else if ml_prediction == MoveClassification::Best {
+                // Non-PV1 moves must not be labeled `Best`, otherwise the Best Move
+                // arrow suggests a different move than what was played.
+                false
+            } else if features.expected_points_loss >= 0.20 {
+                ml_prediction == MoveClassification::Blunder
+            } else if ml_confidence >= 0.55 {
+                match (severity_rank(ml_prediction), severity_rank(rule_class)) {
+                    (Some(a), Some(b)) => (a - b).abs() <= 1,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
+    };
+
+    let (final_class, confidence) = if ml_prediction == rule_class {
+        reasons.push(ClassificationReason {
+            code: "ml_model_agrees".to_string(),
+            source: ReasonSource::Model,
+        });
+        (
+            rule_class,
+            ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0),
+        )
+    } else if ml_allowed {
+        reasons.push(ClassificationReason {
+            code: "ml_model_accepted_within_guardrails".to_string(),
+            source: ReasonSource::Model,
+        });
+        (
             ml_prediction,
-            ml_confidence,
-            reasons,
-        })
+            ((ml_confidence + 0.85) / 2.0).clamp(0.55, 0.98),
+        )
+    } else {
+        reasons.push(ClassificationReason {
+            code: "ml_model_advisory_overridden_by_engine_rule".to_string(),
+            source: ReasonSource::Model,
+        });
+        (rule_class, 0.75)
+    };
+
+    ClassificationResult {
+        classification: final_class,
+        confidence,
+        ml_prediction,
+        ml_confidence,
+        reasons,
     }
 }
 
@@ -164,5 +259,39 @@ mod tests {
             .reasons
             .iter()
             .any(|r| r.code == "ml_model_advisory_overridden_by_engine_rule"));
+    }
+
+    #[tokio::test]
+    async fn accepts_tactical_ml_highlights_within_guardrails() {
+        let brilliant_model = Arc::new(FixedMockModel::new(MoveClassification::Brilliant, 0.75));
+        let classifier = HybridClassifier::new(brilliant_model);
+        let res = classifier
+            .classify(&sample_features(0, 0.0, true))
+            .await
+            .unwrap();
+        assert_eq!(res.classification, MoveClassification::Brilliant);
+        assert!(res
+            .reasons
+            .iter()
+            .any(|r| r.code == "ml_model_accepted_within_guardrails"));
+
+        let miss_model = Arc::new(FixedMockModel::new(MoveClassification::Miss, 0.80));
+        let miss_cls = HybridClassifier::new(miss_model);
+        let miss_res = miss_cls
+            .classify(&sample_features(140, 0.14, false))
+            .await
+            .unwrap();
+        assert_eq!(miss_res.classification, MoveClassification::Miss);
+    }
+
+    #[tokio::test]
+    async fn never_classifies_non_pv1_move_as_best_even_with_zero_ep_loss() {
+        let best_model = Arc::new(FixedMockModel::new(MoveClassification::Best, 0.95));
+        let classifier = HybridClassifier::new(best_model);
+        let res = classifier
+            .classify(&sample_features(0, 0.0, false))
+            .await
+            .unwrap();
+        assert_eq!(res.classification, MoveClassification::Excellent);
     }
 }

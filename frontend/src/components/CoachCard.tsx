@@ -39,13 +39,13 @@ export function CoachCard({
   const visual = ply ? classificationVisual(ply.classification.classification) : null;
 
   return (
-    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+    <div className="rounded-lg bg-[var(--bg-surface)] p-3.5">
       <div className="flex items-start gap-3">
         {/* Coach Avatar */}
         <img
           src={coach.avatar}
           alt={coach.name[locale]}
-          className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--accent)]/60 bg-white object-cover shadow-sm"
+          className="h-14 w-14 shrink-0 rounded-full bg-white object-cover shadow-sm"
         />
 
         <div className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ export function CoachCard({
               aria-label={t.coachLabel}
               value={coachId}
               onChange={(e) => onChangeCoach(e.target.value as CoachId)}
-              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+              className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
             >
               {COACHES.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -73,11 +73,11 @@ export function CoachCard({
           </div>
 
           {/* Speech Bubble */}
-          <div className="mt-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]">
+          <div className="mt-2.5 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)]">
             {ply && visual && (
               <div className="mb-1 flex items-center gap-1.5">
                 <span
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${visual.badgeClass}`}
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${visual.badgeClass}`}
                 >
                   <span>{visual.symbol}</span>
                   <span>{t.classifications[ply.classification.classification]}</span>

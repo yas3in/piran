@@ -68,14 +68,68 @@ pub fn expected_points_from_white_eval(eval: WhiteEvaluation) -> ExpectedPoints 
     ExpectedPoints::new(ep).unwrap_or(ExpectedPoints::EVEN)
 }
 
+fn per_move_accuracy(ep_loss: f64) -> f64 {
+    let raw = 103.1668 * (-8.2 * ep_loss.max(0.0)).exp() - 3.1669;
+    raw.clamp(0.0, 100.0)
+}
+
 /// Computes player Accuracy in `[0.0, 100.0]` from per-ply Expected Points Losses.
 pub fn accuracy_from_ep_losses(losses: &[f64]) -> f64 {
     if losses.is_empty() {
         return 100.0;
     }
-    let avg_loss = losses.iter().copied().sum::<f64>() / (losses.len() as f64);
-    let raw = 103.1668 * (-4.354 * avg_loss).exp() - 3.1669;
-    raw.clamp(0.0, 100.0)
+    let total: f64 = losses.iter().copied().map(per_move_accuracy).sum();
+    (total / (losses.len() as f64)).clamp(0.0, 100.0)
+}
+
+/// Computes volatility-weighted CAPS2-calibrated Accuracy in `[0.0, 100.0]`
+/// from `(ep_before_for_player, ep_loss)` tuples, trimming initial opening book plies.
+pub fn accuracy_from_player_plies(entries: &[(f64, f64)]) -> f64 {
+    if entries.is_empty() {
+        return 100.0;
+    }
+
+    let mut trimmed = Vec::with_capacity(entries.len());
+    let mut in_book = true;
+    for (idx, &(ep_before, ep_loss)) in entries.iter().enumerate() {
+        if in_book && idx < 3 && ep_loss < 0.045 {
+            continue;
+        }
+        in_book = false;
+        trimmed.push((ep_before, ep_loss));
+    }
+    let active = if trimmed.is_empty() {
+        entries
+    } else {
+        trimmed.as_slice()
+    };
+
+    let mut weighted_sum = 0.0;
+    let mut weight_total = 0.0;
+    for (i, &(_, ep_loss)) in active.iter().enumerate() {
+        let lo = i.saturating_sub(2);
+        let hi = (i + 3).min(active.len());
+        let win_len = (hi - lo) as f64;
+        let weight = if hi - lo > 1 {
+            let mean = active[lo..hi].iter().map(|&(ep, _)| ep).sum::<f64>() / win_len;
+            let var = active[lo..hi]
+                .iter()
+                .map(|&(ep, _)| (ep - mean).powi(2))
+                .sum::<f64>()
+                / win_len;
+            var.sqrt().clamp(0.03, 0.25)
+        } else {
+            0.05
+        };
+        weighted_sum += per_move_accuracy(ep_loss) * weight;
+        weight_total += weight;
+    }
+
+    if weight_total <= 0.0 {
+        100.0
+    } else {
+        (weighted_sum / weight_total).clamp(0.0, 100.0)
+    }
 }
 
 fn terminal_evaluation(fen: &str) -> Option<WhiteEvaluation> {
@@ -140,8 +194,8 @@ where
 
     let total_plies = game.plies.len();
     let mut analyzed_plies = Vec::with_capacity(total_plies);
-    let mut white_ep_losses = Vec::new();
-    let mut black_ep_losses = Vec::new();
+    let mut white_ply_entries = Vec::new();
+    let mut black_ply_entries = Vec::new();
     let mut eval_graph = Vec::with_capacity(total_plies);
 
     for (idx, ply) in game.plies.iter().enumerate() {
@@ -193,9 +247,13 @@ where
             ExpectedPoints::loss(ep_before, ep_after, ply.player_color)
         };
 
+        let ep_before_for_player = match ply.player_color {
+            PlayerColor::White => ep_before.value(),
+            PlayerColor::Black => 1.0 - ep_before.value(),
+        };
         match ply.player_color {
-            PlayerColor::White => white_ep_losses.push(ep_loss),
-            PlayerColor::Black => black_ep_losses.push(ep_loss),
+            PlayerColor::White => white_ply_entries.push((ep_before_for_player, ep_loss)),
+            PlayerColor::Black => black_ply_entries.push((ep_before_for_player, ep_loss)),
         }
         let search_depth = best_line.map(|l| l.depth).unwrap_or(0);
         let nodes = best_line.map(|l| l.nodes).unwrap_or(0);
@@ -238,8 +296,8 @@ where
     Ok(RawGameAnalysis {
         engine_version,
         plies: analyzed_plies,
-        white_accuracy: accuracy_from_ep_losses(&white_ep_losses),
-        black_accuracy: accuracy_from_ep_losses(&black_ep_losses),
+        white_accuracy: accuracy_from_player_plies(&white_ply_entries),
+        black_accuracy: accuracy_from_player_plies(&black_ply_entries),
         evaluation_graph: eval_graph,
     })
 }

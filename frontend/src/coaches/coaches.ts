@@ -178,6 +178,7 @@ export function generateCoachCommentary(
   const { analysis, classification } = ply;
   const move = analysis.actual_move_san;
   const best = analysis.best_move_uci;
+  const isEngineTopMove = analysis.actual_move_uci === analysis.best_move_uci;
   const cpl = analysis.centipawn_loss;
   const evalStr = formatWhiteEval(analysis.evaluation_after);
   const cls = classification.classification;
@@ -189,9 +190,13 @@ export function generateCoachCommentary(
       case 'great':
         return `${move} تنها حرکت درست در این پوزیشن حساس بود! بقیه گزینه‌ها برتری را از دست می‌دادند (${evalStr}).`;
       case 'best':
-        return `${move} دقیقاً بهترین انتخاب موتور است. کنترل پوزیشن حفظ شد (ارزیابی: ${evalStr}).`;
+        return isEngineTopMove
+          ? `${move} دقیقاً بهترین انتخاب موتور است. کنترل پوزیشن حفظ شد (ارزیابی: ${evalStr}).`
+          : `${move} از نظر ارزیابی هم‌سطح بهترین حرکت موتور (${evalStr}) است.`;
       case 'excellent':
-        return `${move} حرکت بسیار محکم و دقیقی است (فقط ${cpl} سانتی‌پاون افت). گزینه اول موتور ${best} بود.`;
+        return cpl === 0
+          ? `${move} حرکت فوق‌العاده و هم‌ارز با گزینه اول موتور (${best}) است (ارزیابی: ${evalStr}).`
+          : `${move} حرکت بسیار محکم و دقیقی است (فقط ${cpl} سانتی‌پاون افت). گزینه اول موتور ${best} بود.`;
       case 'good':
         return `${move} حرکت قابل قبولی است، هرچند با ${best} می‌شد فشار بیشتری آورد (ارزیابی: ${evalStr}).`;
       case 'inaccuracy':
@@ -211,9 +216,13 @@ export function generateCoachCommentary(
     case 'great':
       return `${move} was the only winning move in a sharp position! Any alternative would slip (${evalStr}).`;
     case 'best':
-      return `${move} is the engine's top choice, keeping full control of the board (${evalStr}).`;
+      return isEngineTopMove
+        ? `${move} is the engine's top choice, keeping full control of the board (${evalStr}).`
+        : `${move} holds the exact top engine evaluation (${evalStr}).`;
     case 'excellent':
-      return `${move} is very strong (only ${cpl} cp loss). The top engine line was ${best}.`;
+      return cpl === 0
+        ? `${move} is an excellent choice, virtually equal to the top engine move ${best} (${evalStr}).`
+        : `${move} is very strong (only ${cpl} cp loss). The top engine line was ${best}.`;
     case 'good':
       return `${move} is a solid practical move, though ${best} kept slightly more pressure (${evalStr}).`;
     case 'inaccuracy':

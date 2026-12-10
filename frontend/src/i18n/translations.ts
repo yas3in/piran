@@ -4,10 +4,28 @@ import type { BoardTheme, Locale } from '../stores/reviewStore';
 export interface TranslationBundle {
   brandName: string;
   brandSubtitle: string;
+  navHome: string;
   navDashboard: string;
   navPlay: string;
   navReview: string;
   navAdmin: string;
+  homeBadge: string;
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  homeCtaAnalyze: string;
+  homeCtaPlay: string;
+  homeStatEngineLabel: string;
+  homeStatAnalyzerLabel: string;
+  homeStatDataLabel: string;
+  homeWorkspacesTitle: string;
+  homeCardDashboardTitle: string;
+  homeCardDashboardDesc: string;
+  homeCardPlayTitle: string;
+  homeCardPlayDesc: string;
+  homeCardReviewTitle: string;
+  homeCardReviewDesc: string;
+  homeCardAdminTitle: string;
+  homeCardAdminDesc: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -43,6 +61,7 @@ export interface TranslationBundle {
   classificationLabel: string;
   mlPredictionLabel: string;
   reasonsLabel: string;
+  playersLabel: string;
   accuracyLabel: string;
   flipBoard: string;
   bestMoveArrow: string;
@@ -70,6 +89,16 @@ export interface TranslationBundle {
   playSubtitle: string;
   playAsWhite: string;
   playAsBlack: string;
+  playAsRandom: string;
+  timeControlLabel: string;
+  unlimitedTime: string;
+  minutesShort: string;
+  resign: string;
+  confirmResign: string;
+  resignedMessage: string;
+  timeoutMessage: string;
+  drawMessage: string;
+  youLabel: string;
   newGame: string;
   startMatch: string;
   changeOpponent: string;
@@ -81,6 +110,8 @@ export interface TranslationBundle {
   checkmateAlert: string;
   whiteWins: string;
   blackWins: string;
+  whiteWon: string;
+  blackWon: string;
   soundOn: string;
   soundOff: string;
   adminTitle: string;
@@ -102,6 +133,15 @@ export interface TranslationBundle {
   arenaPiranBlack: string;
   arenaPiranTurn: string;
   arenaStockfishTurn: string;
+  arenaPiranWon: string;
+  arenaStockfishWon: string;
+  arenaDrawResult: string;
+  arenaReasonCheckmate: string;
+  arenaReasonStalemate: string;
+  arenaReasonThreefold: string;
+  arenaReasonInsufficient: string;
+  arenaReasonFiftyMoves: string;
+  arenaReasonMoveLimit: string;
   boardThemes: Record<BoardTheme, string>;
   levels: Record<AnalysisLevel, string>;
   jobStatuses: Record<JobStatus, string>;
@@ -112,10 +152,33 @@ export const translations: Record<Locale, TranslationBundle> = {
   en: {
     brandName: 'Piran',
     brandSubtitle: 'Chess Analysis',
+    navHome: 'Home',
     navDashboard: 'Dashboard',
     navPlay: 'Play vs Coach',
     navReview: 'Game Review',
     navAdmin: 'Admin & Benchmark',
+    homeBadge: 'Dual-AI Chess Platform',
+    homeHeroTitle: 'Analyze Every Move. Play a 2300+ Engine.',
+    homeHeroSubtitle:
+      'Piran combines an independent HalfKA NNUE + Lazy SMP chess engine with a Stockfish-calibrated ML move classifier for complete game review.',
+    homeCtaAnalyze: 'Analyze a Game',
+    homeCtaPlay: 'Play vs Engine',
+    homeStatEngineLabel: 'Independent Engine',
+    homeStatAnalyzerLabel: 'Move Classifier',
+    homeStatDataLabel: 'Training Corpus',
+    homeWorkspacesTitle: 'Dedicated Workspaces',
+    homeCardDashboardTitle: 'Analysis Dashboard',
+    homeCardDashboardDesc:
+      'Upload PGNs or fetch your Chess.com games to launch full Stockfish + ML analysis.',
+    homeCardPlayTitle: 'Play vs Coach & Engine',
+    homeCardPlayDesc:
+      'Challenge Piran or personality coaches with custom time controls, side selection, and instant coaching.',
+    homeCardReviewTitle: 'Interactive Game Review',
+    homeCardReviewDesc:
+      'Inspect move-by-move accuracy, Best/Great/Brilliant/Miss labels, evaluation graphs, and coach feedback.',
+    homeCardAdminTitle: 'Admin & Live Arena',
+    homeCardAdminDesc:
+      'Watch Piran Engine compete live against Stockfish Max and inspect ML accuracy and confusion matrices.',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -152,6 +215,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     classificationLabel: 'Classification',
     mlPredictionLabel: 'ML Prediction',
     reasonsLabel: 'Reasons',
+    playersLabel: 'Players',
     accuracyLabel: 'Accuracy',
     flipBoard: 'Flip Board',
     bestMoveArrow: 'Best Move Arrow',
@@ -181,6 +245,16 @@ export const translations: Record<Locale, TranslationBundle> = {
       'Pick a Coach by Elo rating, play a live game, and get real-time explanations after every move.',
     playAsWhite: 'Play as White',
     playAsBlack: 'Play as Black',
+    playAsRandom: 'Random',
+    timeControlLabel: 'Time Control',
+    unlimitedTime: 'Unlimited',
+    minutesShort: 'min',
+    resign: 'Resign',
+    confirmResign: 'Confirm Resign?',
+    resignedMessage: 'You resigned',
+    timeoutMessage: 'Time out',
+    drawMessage: 'Game drawn',
+    youLabel: 'You',
     newGame: 'New Game',
     startMatch: 'Start Match',
     changeOpponent: 'Change Opponent',
@@ -192,6 +266,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     checkmateAlert: 'Checkmate!',
     whiteWins: 'White wins by checkmate',
     blackWins: 'Black wins by checkmate',
+    whiteWon: 'White wins',
+    blackWon: 'Black wins',
     soundOn: 'Sound On',
     soundOff: 'Muted',
     adminTitle: 'Admin · Model Benchmark & Stockfish Comparison',
@@ -215,6 +291,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     arenaPiranBlack: 'Piran Model: Black',
     arenaPiranTurn: 'Piran Model is thinking...',
     arenaStockfishTurn: 'Stockfish Max is thinking...',
+    arenaPiranWon: 'Piran ML Model won',
+    arenaStockfishWon: 'Stockfish Max won',
+    arenaDrawResult: 'Draw',
+    arenaReasonCheckmate: 'Checkmate',
+    arenaReasonStalemate: 'Stalemate',
+    arenaReasonThreefold: 'Threefold repetition',
+    arenaReasonInsufficient: 'Insufficient material',
+    arenaReasonFiftyMoves: '50-move rule',
+    arenaReasonMoveLimit: '200-move safety limit',
     boardThemes: {
       piran: 'Piran Teal',
       classic: 'Classic Green',
@@ -249,10 +334,33 @@ export const translations: Record<Locale, TranslationBundle> = {
   fa: {
     brandName: 'پیران',
     brandSubtitle: 'تحلیل شطرنج',
+    navHome: 'خانه',
     navDashboard: 'داشبورد',
     navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
     navAdmin: 'ادمین و بنچمارک',
+    homeBadge: 'پلتفرم دوگانه هوش مصنوعی شطرنج',
+    homeHeroTitle: 'هر حرکت را تحلیل کن. با موتور ۲۳۰۰+ بازی کن.',
+    homeHeroSubtitle:
+      'پیران یک موتور شطرنج مستقل مبتنی بر HalfKA NNUE و Lazy SMP را با مدل طبقه‌بندی حرکت هم‌تراز با Stockfish ترکیب می‌کند.',
+    homeCtaAnalyze: 'تحلیل بازی',
+    homeCtaPlay: 'بازی با موتور',
+    homeStatEngineLabel: 'موتور مستقل شطرنج',
+    homeStatAnalyzerLabel: 'تحلیلگر حرکات',
+    homeStatDataLabel: 'دیتاست آموزشی',
+    homeWorkspacesTitle: 'صفحات اختصاصی پلتفرم',
+    homeCardDashboardTitle: 'داشبورد تحلیل بازی',
+    homeCardDashboardDesc:
+      'فایل PGN آپلود کنید یا بازی‌های Chess.com خود را برای تحلیل کامل و نمره‌دهی حرکات وارد کنید.',
+    homeCardPlayTitle: 'بازی با استادها و موتور',
+    homeCardPlayDesc:
+      'مقابل موتور پیران یا استادهای هوشمند با انتخاب رنگ، کنترل زمان دلخواه و راهنمای لحظه‌ای بازی کنید.',
+    homeCardReviewTitle: 'مرور تعاملی بازی',
+    homeCardReviewDesc:
+      'بررسی دقیق درصد دقت، برچسب‌های Brilliant / Great / Best / Miss، نمودار ارزیابی و توضیحات مربی.',
+    homeCardAdminTitle: 'ادمین و آرنای زنده',
+    homeCardAdminDesc:
+      'تماشای رقابت زنده موتور پیران با Stockfish Max و مشاهده بنچمارک Elo و ماتریس سردرگمی مدل.',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',
@@ -289,7 +397,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     classificationLabel: 'دسته‌بندی',
     mlPredictionLabel: 'پیش‌بینی مدل ML',
     reasonsLabel: 'دلایل تصمیم',
-    accuracyLabel: 'دقت (Accuracy)',
+    playersLabel: 'بازیکنان',
+    accuracyLabel: 'دقت',
     flipBoard: 'چرخش صفحه',
     bestMoveArrow: 'فلش بهترین حرکت',
     resetExploration: 'بازگشت به بازی',
@@ -318,6 +427,16 @@ export const translations: Record<Locale, TranslationBundle> = {
       'یکی از استادها را بر اساس ریتینگ (Elo) انتخاب کنید، بازی کنید و بعد از هر حرکت توضیح همان استاد را ببینید.',
     playAsWhite: 'بازی با سفید',
     playAsBlack: 'بازی با سیاه',
+    playAsRandom: 'تصادفی (رندوم)',
+    timeControlLabel: 'زمان بازی',
+    unlimitedTime: 'بدون محدودیت زمان',
+    minutesShort: 'دقیقه',
+    resign: 'تسلیم (ریزاین)',
+    confirmResign: 'تایید تسلیم؟',
+    resignedMessage: 'شما تسلیم شدید',
+    timeoutMessage: 'اتمام وقت',
+    drawMessage: 'بازی مساوی شد',
+    youLabel: 'شما',
     newGame: 'بازی جدید',
     startMatch: 'شروع بازی',
     changeOpponent: 'تغییر حریف',
@@ -329,6 +448,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     checkmateAlert: 'کیش و مات!',
     whiteWins: 'سفید با کیش و مات برنده شد',
     blackWins: 'سیاه با کیش و مات برنده شد',
+    whiteWon: 'سفید برنده شد',
+    blackWon: 'سیاه برنده شد',
     soundOn: 'صدا روشن',
     soundOff: 'بی‌صدا',
     adminTitle: 'ادمین · بنچمارک مدل و مقایسه با Stockfish',
@@ -352,6 +473,15 @@ export const translations: Record<Locale, TranslationBundle> = {
     arenaPiranBlack: 'مدل پیران: سیاه',
     arenaPiranTurn: 'مدل پیران در حال انتخاب حرکت...',
     arenaStockfishTurn: 'Stockfish (بالاترین لول) در حال فکر کردن...',
+    arenaPiranWon: 'مدل پیران برنده شد',
+    arenaStockfishWon: 'Stockfish Max برنده شد',
+    arenaDrawResult: 'بازی مساوی شد',
+    arenaReasonCheckmate: 'کیش و مات',
+    arenaReasonStalemate: 'پات',
+    arenaReasonThreefold: 'تکرار سه‌گانه وضعیت',
+    arenaReasonInsufficient: 'کمبود مهره برای مات',
+    arenaReasonFiftyMoves: 'قانون ۵۰ حرکت',
+    arenaReasonMoveLimit: 'سقف ۲۰۰ حرکت بدون پایان قطعی',
     boardThemes: {
       piran: 'پیران (فیروزه‌ای)',
       classic: 'سبز کلاسیک',

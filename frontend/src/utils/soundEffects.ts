@@ -1,9 +1,25 @@
+type SoundKind = 'move' | 'capture' | 'castle' | 'check' | 'checkmate';
+
+const SOUND_PATHS: Record<SoundKind, string> = {
+  move: '/sounds/move.wav',
+  capture: '/sounds/capture.wav',
+  castle: '/sounds/castle.wav',
+  check: '/sounds/check.wav',
+  checkmate: '/sounds/checkmate.wav',
+};
+
 let audioCtx: AudioContext | null = null;
+const decodedCache = new Map<SoundKind, AudioBuffer>();
+const loadingPromises = new Map<SoundKind, Promise<void>>();
+const htmlFallbackCache = new Map<SoundKind, HTMLAudioElement>();
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
     if (!Ctor) return null;
     audioCtx = new Ctor();
   }
@@ -13,56 +29,95 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
-function playTone(
-  freq: number,
-  durationSec: number,
-  type: OscillatorType,
-  gainPeak: number,
-  delaySec = 0,
-  endFreq?: number,
-): void {
+async function ensureSoundLoaded(kind: SoundKind): Promise<void> {
+  if (decodedCache.has(kind)) return;
+  const existing = loadingPromises.get(kind);
+  if (existing) return existing;
+
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  const now = ctx.currentTime + delaySec;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
+  const promise = (async () => {
+    try {
+      const response = await fetch(SOUND_PATHS[kind]);
+      if (!response.ok) return;
+      const arrayBuf = await response.arrayBuffer();
+      const audioBuf = await ctx.decodeAudioData(arrayBuf);
+      decodedCache.set(kind, audioBuf);
+    } catch {
+      // ignore decode failures cleanly
+    }
+  })();
 
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, now);
-  if (endFreq !== undefined) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + durationSec);
+  loadingPromises.set(kind, promise);
+  return promise;
+}
+
+function getFallbackAudio(kind: SoundKind): HTMLAudioElement | null {
+  if (typeof Audio === 'undefined') return null;
+  let el = htmlFallbackCache.get(kind);
+  if (!el) {
+    el = new Audio(SOUND_PATHS[kind]);
+    el.preload = 'auto';
+    el.volume = 0.78;
+    htmlFallbackCache.set(kind, el);
+  }
+  return el;
+}
+
+export function unlockAudioContext(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  for (const kind of Object.keys(SOUND_PATHS) as SoundKind[]) {
+    void ensureSoundLoaded(kind);
+    getFallbackAudio(kind);
+  }
+}
+
+function playSound(kind: SoundKind, pitchJitter = true): void {
+  const ctx = getAudioContext();
+  const buffer = decodedCache.get(kind);
+
+  if (ctx && buffer) {
+    const src = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    src.buffer = buffer;
+    if (pitchJitter) {
+      src.playbackRate.value = 0.985 + Math.random() * 0.03;
+    }
+    gain.gain.value = 0.78;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(0);
+    return;
   }
 
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.008);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-
-  osc.start(now);
-  osc.stop(now + durationSec + 0.01);
+  void ensureSoundLoaded(kind);
+  const el = getFallbackAudio(kind);
+  if (el) {
+    el.currentTime = 0;
+    void el.play().catch(() => {
+      // ignore autoplay blocks prior to user interaction
+    });
+  }
 }
 
 export function playMoveSound(): void {
-  playTone(190, 0.075, 'triangle', 0.18, 0, 95);
+  playSound('move', true);
+}
+
+export function playCastleSound(): void {
+  playSound('castle', false);
 }
 
 export function playCaptureSound(): void {
-  playTone(320, 0.06, 'sawtooth', 0.16, 0, 110);
-  playTone(140, 0.08, 'triangle', 0.18, 0.01, 75);
+  playSound('capture', true);
 }
 
 export function playCheckSound(): void {
-  playMoveSound();
-  playTone(587.33, 0.14, 'sine', 0.18, 0.03);
-  playTone(880, 0.16, 'triangle', 0.12, 0.07);
+  playSound('check', false);
 }
 
 export function playCheckmateSound(): void {
-  playCaptureSound();
-  playTone(523.25, 0.18, 'triangle', 0.2, 0.04);
-  playTone(659.25, 0.2, 'triangle', 0.2, 0.16);
-  playTone(783.99, 0.36, 'sine', 0.24, 0.28);
+  playSound('checkmate', false);
 }
