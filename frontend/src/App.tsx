@@ -4,16 +4,31 @@ import { translations } from './i18n/translations';
 import { AdminPage } from './pages/AdminPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GameReviewPage } from './pages/GameReviewPage';
+import { HomePage } from './pages/HomePage';
 import { PlayPage } from './pages/PlayPage';
 import { type PageView, useReviewStore } from './stores/reviewStore';
+import { parsePathname } from './utils/router';
 
 const GITHUB_URL = 'https://github.com/yas3in/piran';
 
 export function App() {
-  const { locale, theme, page, activeGameId, setLocale, toggleTheme, setPage } =
+  const { locale, theme, page, activeGameId, setLocale, toggleTheme, setPage, openGame } =
     useReviewStore();
 
   const t = translations[locale];
+
+  useEffect(() => {
+    const onPopState = () => {
+      const match = parsePathname(window.location.pathname);
+      if (match.page === 'review' && match.gameId) {
+        openGame(match.gameId, null, false);
+      } else {
+        setPage(match.page, false);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [openGame, setPage]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -27,6 +42,7 @@ export function App() {
   }, [locale, theme]);
 
   const navItems: { id: PageView; label: string; disabled?: boolean }[] = [
+    { id: 'home', label: t.navHome },
     { id: 'dashboard', label: t.navDashboard },
     { id: 'play', label: t.navPlay },
     { id: 'review', label: t.navReview, disabled: !activeGameId },
@@ -42,7 +58,7 @@ export function App() {
           {/* Brand Logo */}
           <button
             type="button"
-            onClick={() => setPage('dashboard')}
+            onClick={() => setPage('home')}
             className="order-1 flex shrink-0 items-center gap-2 text-start transition-opacity hover:opacity-85"
           >
             <span className="inline-flex items-center rounded-md bg-[#232931] px-2.5 py-1 dark:bg-transparent dark:p-0">
@@ -145,7 +161,9 @@ export function App() {
       </header>
 
       <main>
-        {page === 'dashboard' ? (
+        {page === 'home' ? (
+          <HomePage t={t} />
+        ) : page === 'dashboard' ? (
           <DashboardPage t={t} />
         ) : page === 'play' ? (
           <PlayPage t={t} />

@@ -17,6 +17,7 @@ venv/
 .pytest_cache/
 *.onnx
 ml/data/raw/
+ml/data/*.jsonl
 ml/artifacts/
 
 # Environment & Secrets

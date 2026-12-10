@@ -4,10 +4,28 @@ import type { BoardTheme, Locale } from '../stores/reviewStore';
 export interface TranslationBundle {
   brandName: string;
   brandSubtitle: string;
+  navHome: string;
   navDashboard: string;
   navPlay: string;
   navReview: string;
   navAdmin: string;
+  homeBadge: string;
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  homeCtaAnalyze: string;
+  homeCtaPlay: string;
+  homeStatEngineLabel: string;
+  homeStatAnalyzerLabel: string;
+  homeStatDataLabel: string;
+  homeWorkspacesTitle: string;
+  homeCardDashboardTitle: string;
+  homeCardDashboardDesc: string;
+  homeCardPlayTitle: string;
+  homeCardPlayDesc: string;
+  homeCardReviewTitle: string;
+  homeCardReviewDesc: string;
+  homeCardAdminTitle: string;
+  homeCardAdminDesc: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -134,10 +152,33 @@ export const translations: Record<Locale, TranslationBundle> = {
   en: {
     brandName: 'Piran',
     brandSubtitle: 'Chess Analysis',
+    navHome: 'Home',
     navDashboard: 'Dashboard',
     navPlay: 'Play vs Coach',
     navReview: 'Game Review',
     navAdmin: 'Admin & Benchmark',
+    homeBadge: 'Dual-AI Chess Platform',
+    homeHeroTitle: 'Analyze Every Move. Play a 2300+ Engine.',
+    homeHeroSubtitle:
+      'Piran combines an independent HalfKA NNUE + Lazy SMP chess engine with a Stockfish-calibrated ML move classifier for complete game review.',
+    homeCtaAnalyze: 'Analyze a Game',
+    homeCtaPlay: 'Play vs Engine',
+    homeStatEngineLabel: 'Independent Engine',
+    homeStatAnalyzerLabel: 'Move Classifier',
+    homeStatDataLabel: 'Training Corpus',
+    homeWorkspacesTitle: 'Dedicated Workspaces',
+    homeCardDashboardTitle: 'Analysis Dashboard',
+    homeCardDashboardDesc:
+      'Upload PGNs or fetch your Chess.com games to launch full Stockfish + ML analysis.',
+    homeCardPlayTitle: 'Play vs Coach & Engine',
+    homeCardPlayDesc:
+      'Challenge Piran or personality coaches with custom time controls, side selection, and instant coaching.',
+    homeCardReviewTitle: 'Interactive Game Review',
+    homeCardReviewDesc:
+      'Inspect move-by-move accuracy, Best/Great/Brilliant/Miss labels, evaluation graphs, and coach feedback.',
+    homeCardAdminTitle: 'Admin & Live Arena',
+    homeCardAdminDesc:
+      'Watch Piran Engine compete live against Stockfish Max and inspect ML accuracy and confusion matrices.',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -293,10 +334,33 @@ export const translations: Record<Locale, TranslationBundle> = {
   fa: {
     brandName: 'پیران',
     brandSubtitle: 'تحلیل شطرنج',
+    navHome: 'خانه',
     navDashboard: 'داشبورد',
     navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
     navAdmin: 'ادمین و بنچمارک',
+    homeBadge: 'پلتفرم دوگانه هوش مصنوعی شطرنج',
+    homeHeroTitle: 'هر حرکت را تحلیل کن. با موتور ۲۳۰۰+ بازی کن.',
+    homeHeroSubtitle:
+      'پیران یک موتور شطرنج مستقل مبتنی بر HalfKA NNUE و Lazy SMP را با مدل طبقه‌بندی حرکت هم‌تراز با Stockfish ترکیب می‌کند.',
+    homeCtaAnalyze: 'تحلیل بازی',
+    homeCtaPlay: 'بازی با موتور',
+    homeStatEngineLabel: 'موتور مستقل شطرنج',
+    homeStatAnalyzerLabel: 'تحلیلگر حرکات',
+    homeStatDataLabel: 'دیتاست آموزشی',
+    homeWorkspacesTitle: 'صفحات اختصاصی پلتفرم',
+    homeCardDashboardTitle: 'داشبورد تحلیل بازی',
+    homeCardDashboardDesc:
+      'فایل PGN آپلود کنید یا بازی‌های Chess.com خود را برای تحلیل کامل و نمره‌دهی حرکات وارد کنید.',
+    homeCardPlayTitle: 'بازی با استادها و موتور',
+    homeCardPlayDesc:
+      'مقابل موتور پیران یا استادهای هوشمند با انتخاب رنگ، کنترل زمان دلخواه و راهنمای لحظه‌ای بازی کنید.',
+    homeCardReviewTitle: 'مرور تعاملی بازی',
+    homeCardReviewDesc:
+      'بررسی دقیق درصد دقت، برچسب‌های Brilliant / Great / Best / Miss، نمودار ارزیابی و توضیحات مربی.',
+    homeCardAdminTitle: 'ادمین و آرنای زنده',
+    homeCardAdminDesc:
+      'تماشای رقابت زنده موتور پیران با Stockfish Max و مشاهده بنچمارک Elo و ماتریس سردرگمی مدل.',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',
