@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use shakmaty::{
@@ -14,11 +15,12 @@ const NNUE_H1: usize = 512;
 const NNUE_H2: usize = 32;
 
 struct NnueNetwork {
+    is_halfka: bool,
     qa: i32,
     qb: i32,
-    w1_flat: Vec<i32>, // 768 * 512 contiguous for SIMD auto-vectorization
+    w1_flat: Vec<i32>, // input_dim * 512 contiguous for SIMD auto-vectorization
     b1: [i32; NNUE_H1],
-    w2_flat: Vec<i32>, // 32 * 512 contiguous
+    w2_t: Vec<i32>, // 512 * 32 transposed for sparse active-neuron SIMD accumulation
     b2: [i32; NNUE_H2],
     w3: [i32; NNUE_H2],
     b3: i64,
@@ -43,8 +45,18 @@ fn read_i32_le(bytes: &[u8], offset: &mut usize) -> i32 {
 
 static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
     let bytes = include_bytes!("../assets/piran_nnue.bin");
-    assert!(bytes.len() >= 28 && &bytes[0..4] == b"PNN2", "invalid PNN2 NNUE binary");
+    assert!(bytes.len() >= 28, "invalid NNUE binary");
+    let is_halfka = &bytes[0..4] == b"PNN3";
+    assert!(
+        is_halfka || &bytes[0..4] == b"PNN2",
+        "unsupported NNUE binary header"
+    );
     let mut off = 4usize;
+    let input_dim = if is_halfka {
+        read_i32_le(bytes, &mut off) as usize
+    } else {
+        768usize
+    };
     let h1_dim = read_i32_le(bytes, &mut off) as usize;
     let h2_dim = read_i32_le(bytes, &mut off) as usize;
     assert_eq!(h1_dim, NNUE_H1);
@@ -63,7 +75,7 @@ static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
     ]);
     off += 8;
 
-    let mut w1_flat = vec![0i32; 768 * NNUE_H1];
+    let mut w1_flat = vec![0i32; input_dim * NNUE_H1];
     for v in &mut w1_flat {
         *v = read_i16_le(bytes, &mut off);
     }
@@ -75,6 +87,12 @@ static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
     for v in &mut w2_flat {
         *v = read_i16_le(bytes, &mut off);
     }
+    let mut w2_t = vec![0i32; NNUE_H1 * NNUE_H2];
+    for k in 0..NNUE_H2 {
+        for j in 0..NNUE_H1 {
+            w2_t[j * NNUE_H2 + k] = w2_flat[k * NNUE_H1 + j];
+        }
+    }
     let mut b2 = [0i32; NNUE_H2];
     for v in &mut b2 {
         *v = read_i32_le(bytes, &mut off);
@@ -85,11 +103,12 @@ static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
     }
 
     NnueNetwork {
+        is_halfka,
         qa,
         qb,
         w1_flat,
         b1,
-        w2_flat,
+        w2_t,
         b2,
         w3,
         b3,
@@ -100,60 +119,106 @@ static NNUE_NET: LazyLock<NnueNetwork> = LazyLock::new(|| {
 pub struct NnueAccumulator {
     pub white: [i32; NNUE_H1],
     pub black: [i32; NNUE_H1],
+    w_bucket: (usize, bool),
+    b_bucket: (usize, bool),
 }
 
 #[inline]
-fn nnue_feature_indices(sq: Square, role: Role, color: Color) -> (usize, usize) {
+fn king_bucket_and_mirror(pos: &Chess, color: Color, is_halfka: bool) -> (usize, bool) {
+    if !is_halfka {
+        return (0, false);
+    }
+    let Some(ksq) = pos.board().king_of(color) else {
+        return (0, false);
+    };
+    let kr = ksq.rank() as usize;
+    let kf = ksq.file() as usize;
+    let persp_kr = if color == Color::White { kr } else { 7 - kr };
+    let mirror = kf >= 4;
+    let bucket_f = if mirror { 7 - kf } else { kf };
+    let bucket = (persp_kr / 2) * 4 + bucket_f;
+    (bucket, mirror)
+}
+
+#[inline]
+fn nnue_persp_index(
+    sq: Square,
+    role: Role,
+    color: Color,
+    persp_color: Color,
+    bucket_mirror: (usize, bool),
+) -> usize {
     let raw_type = role_index(role) + usize::from(color == Color::Black) * 6;
     let rank = sq.rank() as usize;
     let file = sq.file() as usize;
-    let w_idx = raw_type * 64 + rank * 8 + file;
-    let b_idx = ((raw_type + 6) % 12) * 64 + (7 - rank) * 8 + file;
-    (w_idx, b_idx)
+    let (bucket, mirror) = bucket_mirror;
+    let persp_type = if persp_color == Color::White {
+        raw_type
+    } else {
+        (raw_type + 6) % 12
+    };
+    let persp_r = if persp_color == Color::White {
+        rank
+    } else {
+        7 - rank
+    };
+    let persp_f = if mirror { 7 - file } else { file };
+    bucket * 768 + persp_type * 64 + persp_r * 8 + persp_f
 }
 
 impl NnueAccumulator {
-    pub fn from_pos(pos: &Chess) -> Self {
+    fn refresh_side(pos: &Chess, persp: Color, bm: (usize, bool)) -> [i32; NNUE_H1] {
         let net = &*NNUE_NET;
-        let mut white = net.b1;
-        let mut black = net.b1;
+        let mut acc = net.b1;
         for (sq, piece) in pos.board().iter() {
-            let (w_idx, b_idx) = nnue_feature_indices(sq, piece.role, piece.color);
-            let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
-            let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
+            let idx = nnue_persp_index(sq, piece.role, piece.color, persp, bm);
+            let row = &net.w1_flat[idx * NNUE_H1..(idx + 1) * NNUE_H1];
             for j in 0..NNUE_H1 {
-                white[j] += w_row[j];
-                black[j] += b_row[j];
+                acc[j] += row[j];
             }
         }
-        Self { white, black }
+        acc
     }
 
-    #[inline]
-    fn sub_piece(&mut self, sq: Square, role: Role, color: Color) {
-        let net = &*NNUE_NET;
-        let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
-        let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
-        let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
-        for j in 0..NNUE_H1 {
-            self.white[j] -= w_row[j];
-            self.black[j] -= b_row[j];
+    pub fn from_pos(pos: &Chess) -> Self {
+        let is_halfka = NNUE_NET.is_halfka;
+        let w_bucket = king_bucket_and_mirror(pos, Color::White, is_halfka);
+        let b_bucket = king_bucket_and_mirror(pos, Color::Black, is_halfka);
+        let white = Self::refresh_side(pos, Color::White, w_bucket);
+        let black = Self::refresh_side(pos, Color::Black, b_bucket);
+        Self {
+            white,
+            black,
+            w_bucket,
+            b_bucket,
         }
     }
 
     #[inline]
-    fn add_piece(&mut self, sq: Square, role: Role, color: Color) {
+    fn sub_side(arr: &mut [i32; NNUE_H1], sq: Square, role: Role, color: Color, persp: Color, bm: (usize, bool)) {
         let net = &*NNUE_NET;
-        let (w_idx, b_idx) = nnue_feature_indices(sq, role, color);
-        let w_row = &net.w1_flat[w_idx * NNUE_H1..(w_idx + 1) * NNUE_H1];
-        let b_row = &net.w1_flat[b_idx * NNUE_H1..(b_idx + 1) * NNUE_H1];
+        let idx = nnue_persp_index(sq, role, color, persp, bm);
+        let row = &net.w1_flat[idx * NNUE_H1..(idx + 1) * NNUE_H1];
         for j in 0..NNUE_H1 {
-            self.white[j] += w_row[j];
-            self.black[j] += b_row[j];
+            arr[j] -= row[j];
+        }
+    }
+
+    #[inline]
+    fn add_side(arr: &mut [i32; NNUE_H1], sq: Square, role: Role, color: Color, persp: Color, bm: (usize, bool)) {
+        let net = &*NNUE_NET;
+        let idx = nnue_persp_index(sq, role, color, persp, bm);
+        let row = &net.w1_flat[idx * NNUE_H1..(idx + 1) * NNUE_H1];
+        for j in 0..NNUE_H1 {
+            arr[j] += row[j];
         }
     }
 
     pub fn after_move(&self, pos_before: &Chess, mv: &Move, pos_after: &Chess) -> Self {
+        let is_halfka = NNUE_NET.is_halfka;
+        let new_w = king_bucket_and_mirror(pos_after, Color::White, is_halfka);
+        let new_b = king_bucket_and_mirror(pos_after, Color::Black, is_halfka);
+
         match mv {
             Move::Normal {
                 role,
@@ -162,22 +227,46 @@ impl NnueAccumulator {
                 to,
                 promotion,
             } => {
-                let mut next = *self;
                 let us = pos_before.turn();
-                next.sub_piece(*from, *role, us);
-                next.add_piece(*to, promotion.unwrap_or(*role), us);
-                if let Some(cap_role) = capture {
-                    next.sub_piece(*to, *cap_role, !us);
+                let white = if new_w != self.w_bucket {
+                    Self::refresh_side(pos_after, Color::White, new_w)
+                } else {
+                    let mut w = self.white;
+                    Self::sub_side(&mut w, *from, *role, us, Color::White, new_w);
+                    Self::add_side(&mut w, *to, promotion.unwrap_or(*role), us, Color::White, new_w);
+                    if let Some(cap_role) = capture {
+                        Self::sub_side(&mut w, *to, *cap_role, !us, Color::White, new_w);
+                    }
+                    w
+                };
+                let black = if new_b != self.b_bucket {
+                    Self::refresh_side(pos_after, Color::Black, new_b)
+                } else {
+                    let mut b = self.black;
+                    Self::sub_side(&mut b, *from, *role, us, Color::Black, new_b);
+                    Self::add_side(&mut b, *to, promotion.unwrap_or(*role), us, Color::Black, new_b);
+                    if let Some(cap_role) = capture {
+                        Self::sub_side(&mut b, *to, *cap_role, !us, Color::Black, new_b);
+                    }
+                    b
+                };
+                Self {
+                    white,
+                    black,
+                    w_bucket: new_w,
+                    b_bucket: new_b,
                 }
-                next
             }
             Move::EnPassant { from, to } => {
                 let mut next = *self;
                 let us = pos_before.turn();
                 let cap_sq = Square::from_coords(to.file(), from.rank());
-                next.sub_piece(*from, Role::Pawn, us);
-                next.add_piece(*to, Role::Pawn, us);
-                next.sub_piece(cap_sq, Role::Pawn, !us);
+                Self::sub_side(&mut next.white, *from, Role::Pawn, us, Color::White, new_w);
+                Self::add_side(&mut next.white, *to, Role::Pawn, us, Color::White, new_w);
+                Self::sub_side(&mut next.white, cap_sq, Role::Pawn, !us, Color::White, new_w);
+                Self::sub_side(&mut next.black, *from, Role::Pawn, us, Color::Black, new_b);
+                Self::add_side(&mut next.black, *to, Role::Pawn, us, Color::Black, new_b);
+                Self::sub_side(&mut next.black, cap_sq, Role::Pawn, !us, Color::Black, new_b);
                 next
             }
             Move::Castle { .. } | Move::Put { .. } => Self::from_pos(pos_after),
@@ -241,7 +330,7 @@ fn lookup_opening_book(pos: &Chess) -> Option<Move> {
 const INF: i32 = 30_000;
 const MATE_SCORE: i32 = 28_000;
 const MAX_PLY: usize = 64;
-const TT_SIZE: usize = 1 << 16; // 65,536 entries (~1.5 MB)
+const TT_SIZE: usize = 1 << 20; // 1,048,576 entries (~32 MB)
 const TT_MASK: usize = TT_SIZE - 1;
 
 #[derive(Debug, Clone, Copy)]
@@ -270,20 +359,89 @@ pub struct SearchOutcome {
     pub pv: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Bound {
-    Exact,
-    Lower,
-    Upper,
+#[inline]
+fn encode_move_u16(mv: &Move) -> u16 {
+    let from = mv.from().map(|s| s as u16).unwrap_or(0) & 0x3F;
+    let to = (mv.to() as u16) & 0x3F;
+    let promo = mv.promotion().map(|r| (role_index(r) as u16) & 0x7).unwrap_or(0);
+    (1u16 << 15) | (promo << 12) | (to << 6) | from
 }
 
-#[derive(Debug, Clone)]
-struct TtEntry {
-    key: u64,
-    depth: i8,
-    score: i32,
-    bound: Bound,
-    best_move: Option<Move>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Bound {
+    Exact = 0,
+    Lower = 1,
+    Upper = 2,
+}
+
+struct AtomicTtEntry {
+    key_xor: AtomicU64,
+    data: AtomicU64,
+}
+
+impl AtomicTtEntry {
+    fn new() -> Self {
+        Self {
+            key_xor: AtomicU64::new(0),
+            data: AtomicU64::new(0),
+        }
+    }
+}
+
+struct SharedTT {
+    entries: Vec<AtomicTtEntry>,
+}
+
+impl SharedTT {
+    fn new() -> Self {
+        let mut entries = Vec::with_capacity(TT_SIZE);
+        for _ in 0..TT_SIZE {
+            entries.push(AtomicTtEntry::new());
+        }
+        Self { entries }
+    }
+
+    fn clear(&self) {
+        for e in &self.entries {
+            e.data.store(0, Ordering::Relaxed);
+            e.key_xor.store(0, Ordering::Relaxed);
+        }
+    }
+
+    #[inline]
+    fn probe(&self, key: u64) -> Option<(i8, i32, Bound, u16)> {
+        let e = &self.entries[(key as usize) & TT_MASK];
+        let data = e.data.load(Ordering::Relaxed);
+        if data == 0 {
+            return None;
+        }
+        let key_xor = e.key_xor.load(Ordering::Relaxed);
+        if (key_xor ^ data) != key {
+            return None;
+        }
+        let score = (data & 0xFFFF) as u16 as i16 as i32;
+        let depth = ((data >> 16) & 0xFF) as u8 as i8;
+        let bound = match (data >> 24) & 0x3 {
+            0 => Bound::Exact,
+            1 => Bound::Lower,
+            _ => Bound::Upper,
+        };
+        let move_u16 = ((data >> 26) & 0xFFFF) as u16;
+        Some((depth, score, bound, move_u16))
+    }
+
+    #[inline]
+    fn store(&self, key: u64, depth: i8, score: i32, bound: Bound, move_u16: u16) {
+        let e = &self.entries[(key as usize) & TT_MASK];
+        let clamped = score.clamp(-30_000, 30_000) as i16 as u16 as u64;
+        let data = clamped
+            | (((depth as u8) as u64) << 16)
+            | (((bound as u8) as u64) << 24)
+            | ((u64::from(move_u16)) << 26);
+        e.data.store(data, Ordering::Relaxed);
+        e.key_xor.store(key ^ data, Ordering::Relaxed);
+    }
 }
 
 #[inline]
@@ -399,6 +557,7 @@ const KING_EG_PST: [i32; 64] = [
 ];
 
 /// Quantized PiranNNUE (768 -> 512 -> 32 -> 1) evaluation from pre-computed accumulator.
+/// Uses sparse active-neuron iteration over transposed `w2_t` (typically ~75-85% of h1 is 0).
 #[inline]
 pub fn evaluate_nnue_acc(acc: &NnueAccumulator, turn: Color) -> i32 {
     let net = &*NNUE_NET;
@@ -406,24 +565,21 @@ pub fn evaluate_nnue_acc(acc: &NnueAccumulator, turn: Color) -> i32 {
         Color::White => &acc.white,
         Color::Black => &acc.black,
     };
-    let mut h1 = [0i32; NNUE_H1];
+    let mut acc_h2 = net.b2;
     for j in 0..NNUE_H1 {
-        h1[j] = raw_h1[j].clamp(0, net.qa);
-    }
-
-    let mut h2 = [0i32; NNUE_H2];
-    for (k, out_h2) in h2.iter_mut().enumerate() {
-        let mut acc_k = net.b2[k];
-        let row = &net.w2_flat[k * NNUE_H1..(k + 1) * NNUE_H1];
-        for j in 0..NNUE_H1 {
-            acc_k += h1[j] * row[j];
+        let v = raw_h1[j].clamp(0, net.qa);
+        if v > 0 {
+            let col = &net.w2_t[j * NNUE_H2..(j + 1) * NNUE_H2];
+            for k in 0..NNUE_H2 {
+                acc_h2[k] += v * col[k];
+            }
         }
-        *out_h2 = (acc_k / net.qb).clamp(0, net.qa);
     }
 
     let mut out = net.b3;
     for k in 0..NNUE_H2 {
-        out += i64::from(h2[k]) * i64::from(net.w3[k]);
+        let h2_k = (acc_h2[k] / net.qb).clamp(0, net.qa);
+        out += i64::from(h2_k) * i64::from(net.w3[k]);
     }
     (out / i64::from(net.qa * net.qb)).clamp(-10_000, 10_000) as i32
 }
@@ -691,48 +847,51 @@ fn from_tt_score(score: i32, ply: usize) -> i32 {
     }
 }
 
-pub struct SearchEngine {
-    tt: Vec<Option<TtEntry>>,
+struct SearchWorker {
+    tt: Arc<SharedTT>,
+    stop: Arc<AtomicBool>,
     killers: Vec<[Option<Move>; 2]>,
     history: [[[i32; 64]; 64]; 2],
+    rep_stack: Vec<u64>,
     nodes: u64,
     start_time: Instant,
     time_limit_ms: Option<u64>,
     aborted: bool,
 }
 
-impl SearchEngine {
-    pub fn new() -> Self {
+impl SearchWorker {
+    fn new(tt: Arc<SharedTT>, stop: Arc<AtomicBool>, time_limit_ms: Option<u64>) -> Self {
         Self {
-            tt: vec![None; TT_SIZE],
+            tt,
+            stop,
             killers: vec![[None, None]; MAX_PLY],
             history: [[[0; 64]; 64]; 2],
+            rep_stack: Vec::with_capacity(MAX_PLY + 8),
             nodes: 0,
             start_time: Instant::now(),
-            time_limit_ms: None,
+            time_limit_ms,
             aborted: false,
         }
-    }
-
-    pub fn clear(&mut self) {
-        self.tt.fill(None);
-        self.killers.fill([None, None]);
-        self.history = [[[0; 64]; 64]; 2];
     }
 
     #[inline]
     fn check_timeout(&mut self) {
         if self.nodes & 1023 == 0 {
+            if self.stop.load(Ordering::Relaxed) {
+                self.aborted = true;
+                return;
+            }
             if let Some(limit) = self.time_limit_ms {
                 if self.start_time.elapsed().as_millis() as u64 >= limit {
                     self.aborted = true;
+                    self.stop.store(true, Ordering::Relaxed);
                 }
             }
         }
     }
 
-    fn move_score(&self, pos: &Chess, mv: &Move, tt_move: Option<&Move>, ply: usize) -> i32 {
-        if tt_move == Some(mv) {
+    fn move_score(&self, pos: &Chess, mv: &Move, tt_move_u16: u16, ply: usize) -> i32 {
+        if tt_move_u16 != 0 && encode_move_u16(mv) == tt_move_u16 {
             return 1_000_000;
         }
         if let Some(promo) = mv.promotion() {
@@ -788,38 +947,48 @@ impl SearchEngine {
             return 0;
         }
 
-        if pos.is_checkmate() {
-            return -MATE_SCORE + ply as i32;
-        }
-        if pos.is_stalemate() || pos.is_insufficient_material() {
+        if pos.is_insufficient_material() {
             return 0;
         }
+        let in_check = pos.is_check();
+        let legal = pos.legal_moves();
+        if legal.is_empty() {
+            return if in_check {
+                -MATE_SCORE + ply as i32
+            } else {
+                0
+            };
+        }
 
-        let stand_pat = evaluate_with_acc(pos, acc);
-        if stand_pat >= beta {
-            return beta;
-        }
-        if stand_pat > alpha {
-            alpha = stand_pat;
-        }
+        let stand_pat = if !in_check {
+            let eval = evaluate_with_acc(pos, acc);
+            if eval >= beta {
+                return beta;
+            }
+            if eval > alpha {
+                alpha = eval;
+            }
+            eval
+        } else {
+            -INF
+        };
         if ply >= MAX_PLY - 1 {
             return alpha;
         }
 
-        let mut scored: Vec<(Move, i32)> = pos
-            .legal_moves()
+        let mut scored: Vec<(Move, i32)> = legal
             .into_iter()
-            .filter(|m| m.is_capture() || m.promotion().is_some())
-            .filter(|m| m.promotion().is_some() || see_ge(pos, m, 0))
+            .filter(|m| in_check || m.is_capture() || m.promotion().is_some())
+            .filter(|m| in_check || m.promotion().is_some() || see_ge(pos, m, 0))
             .map(|m| {
-                let s = self.move_score(pos, &m, None, ply);
+                let s = self.move_score(pos, &m, 0, ply);
                 (m, s)
             })
             .collect();
 
         for idx in 0..scored.len() {
             let mv = Self::pick_best(&mut scored, idx);
-            if mv.promotion().is_none() {
+            if !in_check && mv.promotion().is_none() {
                 let gain = mv.capture().map(|r| MG_VAL[role_index(r)]).unwrap_or(100) + 180;
                 if stand_pat + gain < alpha {
                     continue;
@@ -858,10 +1027,7 @@ impl SearchEngine {
             return 0;
         }
 
-        if pos.is_checkmate() {
-            return -MATE_SCORE + ply as i32;
-        }
-        if pos.is_stalemate() || pos.is_insufficient_material() || pos.halfmoves() >= 100 {
+        if pos.is_insufficient_material() || pos.halfmoves() >= 100 {
             return 0;
         }
         if ply >= MAX_PLY - 1 {
@@ -879,22 +1045,26 @@ impl SearchEngine {
         self.nodes += 1;
         let is_pv = beta - alpha > 1;
         let key = pos.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
-        let tt_idx = (key as usize) & TT_MASK;
-
-        let mut tt_move = None;
-        if let Some(ref entry) = self.tt[tt_idx] {
-            if entry.key == key {
-                tt_move = entry.best_move.clone();
-                if !is_pv && entry.depth >= depth {
-                    let tt_score = from_tt_score(entry.score, ply);
-                    match entry.bound {
-                        Bound::Exact => return tt_score,
-                        Bound::Lower if tt_score >= beta => return tt_score,
-                        Bound::Upper if tt_score <= alpha => return tt_score,
-                        _ => {}
-                    }
+        if ply > 0 && self.rep_stack.contains(&key) {
+            return 0;
+        }
+        let mut tt_move_u16 = 0u16;
+        if let Some((entry_depth, entry_score, entry_bound, entry_mv_u16)) = self.tt.probe(key) {
+            tt_move_u16 = entry_mv_u16;
+            if !is_pv && entry_depth >= depth {
+                let tt_score = from_tt_score(entry_score, ply);
+                match entry_bound {
+                    Bound::Exact => return tt_score,
+                    Bound::Lower if tt_score >= beta => return tt_score,
+                    Bound::Upper if tt_score <= alpha => return tt_score,
+                    _ => {}
                 }
             }
+        }
+
+        // Internal Iterative Reductions (IIR) when TT misses at high depth
+        if depth >= 4 && tt_move_u16 == 0 {
+            depth -= 1;
         }
 
         let static_eval = if !in_check {
@@ -909,6 +1079,11 @@ impl SearchEngine {
             if static_eval - margin >= beta {
                 return beta;
             }
+        }
+
+        // Razoring at depth 1
+        if !is_pv && !in_check && depth == 1 && static_eval + 180 <= alpha {
+            return self.quiescence(pos, acc, alpha, beta, ply);
         }
 
         // Null Move Pruning
@@ -935,12 +1110,17 @@ impl SearchEngine {
 
         let legal = pos.legal_moves();
         if legal.is_empty() {
-            return 0;
+            return if in_check {
+                -MATE_SCORE + ply as i32
+            } else {
+                0
+            };
         }
+        self.rep_stack.push(key);
         let mut scored: Vec<(Move, i32)> = legal
             .into_iter()
             .map(|m| {
-                let s = self.move_score(pos, &m, tt_move.as_ref(), ply);
+                let s = self.move_score(pos, &m, tt_move_u16, ply);
                 (m, s)
             })
             .collect();
@@ -948,10 +1128,23 @@ impl SearchEngine {
         let orig_alpha = alpha;
         let mut best_score = -INF;
         let mut best_move: Option<Move> = None;
+        let mut quiet_tried: Vec<(usize, usize)> = Vec::with_capacity(16);
 
         for idx in 0..scored.len() {
             let mv = Self::pick_best(&mut scored, idx);
             let is_tactical = mv.is_capture() || mv.promotion().is_some();
+
+            // Late Move Pruning (LMP) for quiet moves at shallow depth
+            if !is_pv
+                && !in_check
+                && !is_tactical
+                && depth <= 3
+                && best_score > -MATE_SCORE + 500
+                && idx >= 3 + (depth as usize) * (depth as usize)
+            {
+                continue;
+            }
+
             let mut next = pos.clone();
             next.play_unchecked(&mv);
             let gives_check = next.is_check();
@@ -1013,6 +1206,7 @@ impl SearchEngine {
             }
 
             if self.aborted {
+                self.rep_stack.pop();
                 return 0;
             }
 
@@ -1035,10 +1229,22 @@ impl SearchEngine {
                     let bonus = (depth as i32) * (depth as i32);
                     self.history[side][from][to] =
                         (self.history[side][from][to] + bonus).min(100_000);
+                    let malus = (bonus / 2).max(1);
+                    for &(qf, qt) in &quiet_tried {
+                        self.history[side][qf][qt] =
+                            (self.history[side][qf][qt] - malus).max(-50_000);
+                    }
                 }
                 break;
             }
+            if !is_tactical {
+                let from = mv.from().map(|s| s as usize).unwrap_or(0);
+                let to = mv.to() as usize;
+                quiet_tried.push((from, to));
+            }
         }
+
+        self.rep_stack.pop();
 
         let bound = if best_score <= orig_alpha {
             Bound::Upper
@@ -1048,13 +1254,14 @@ impl SearchEngine {
             Bound::Exact
         };
 
-        self.tt[tt_idx] = Some(TtEntry {
+        let best_move_u16 = best_move.as_ref().map(encode_move_u16).unwrap_or(0);
+        self.tt.store(
             key,
             depth,
-            score: to_tt_score(best_score, ply),
+            to_tt_score(best_score, ply),
             bound,
-            best_move,
-        });
+            best_move_u16,
+        );
 
         best_score
     }
@@ -1070,24 +1277,104 @@ impl SearchEngine {
                 break;
             }
             seen.push(key);
-            let idx = (key as usize) & TT_MASK;
-            let Some(ref entry) = self.tt[idx] else {
+            let Some((_, _, _, mv_u16)) = self.tt.probe(key) else {
                 break;
             };
-            if entry.key != key {
+            if mv_u16 == 0 {
                 break;
             }
-            let Some(ref mv) = entry.best_move else {
+            let Some(mv) = cur
+                .legal_moves()
+                .into_iter()
+                .find(|m| encode_move_u16(m) == mv_u16)
+            else {
                 break;
             };
-            let mv = mv.clone();
-            if !cur.legal_moves().contains(&mv) {
-                break;
-            }
             pv.push(UciMove::from_standard(&mv).to_string());
             cur.play_unchecked(&mv);
         }
         pv
+    }
+
+    fn run_iterative_deepening(
+        &mut self,
+        pos: &Chess,
+        root_acc: &NnueAccumulator,
+        legal: &[Move],
+        max_depth: u8,
+        start_depth: u8,
+    ) -> (Move, i32, u8) {
+        let mut best_move = legal[0].clone();
+        let mut best_score = 0i32;
+        let mut completed_depth = 1u8;
+
+        for depth in start_depth..=max_depth.max(1) {
+            if depth >= 4 {
+                if let Some(limit) = self.time_limit_ms {
+                    if (self.start_time.elapsed().as_millis() as u64) * 100 >= limit * 65 {
+                        break;
+                    }
+                }
+            }
+            let (mut alpha, mut beta) = if depth >= 4 {
+                (best_score - 50, best_score + 50)
+            } else {
+                (-INF, INF)
+            };
+
+            let mut score = self.alphabeta(pos, root_acc, depth as i8, alpha, beta, 0, true);
+            if self.aborted {
+                break;
+            }
+            if score <= alpha || score >= beta {
+                alpha = -INF;
+                beta = INF;
+                score = self.alphabeta(pos, root_acc, depth as i8, alpha, beta, 0, true);
+                if self.aborted {
+                    break;
+                }
+            }
+
+            let key = pos.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
+            if let Some((_, _, _, mv_u16)) = self.tt.probe(key) {
+                if mv_u16 != 0 {
+                    if let Some(mv) = legal.iter().find(|m| encode_move_u16(m) == mv_u16) {
+                        best_move = mv.clone();
+                        best_score = score;
+                        completed_depth = depth;
+                    }
+                }
+            }
+
+            if score.abs() > MATE_SCORE - 100 {
+                break;
+            }
+        }
+        (best_move, best_score, completed_depth)
+    }
+}
+
+pub struct SearchEngine {
+    tt: Arc<SharedTT>,
+    stop: Arc<AtomicBool>,
+    threads: usize,
+}
+
+impl SearchEngine {
+    pub fn new() -> Self {
+        Self {
+            tt: Arc::new(SharedTT::new()),
+            stop: Arc::new(AtomicBool::new(false)),
+            threads: 1,
+        }
+    }
+
+    pub fn set_threads(&mut self, threads: usize) {
+        self.threads = threads.clamp(1, 16);
+    }
+
+    pub fn clear(&mut self) {
+        self.tt.clear();
     }
 
     pub fn search(&mut self, pos: &Chess, limits: SearchLimits) -> Option<SearchOutcome> {
@@ -1114,53 +1401,68 @@ impl SearchEngine {
             });
         }
 
-        self.nodes = 0;
-        self.start_time = Instant::now();
-        self.time_limit_ms = limits.time_limit_ms;
-        self.aborted = false;
-
+        self.stop.store(false, Ordering::Relaxed);
         let root_acc = NnueAccumulator::from_pos(pos);
-        let mut best_move = legal[0].clone();
-        let mut best_score = 0i32;
-        let mut completed_depth = 1u8;
+        let num_threads = self.threads.max(1);
 
-        for depth in 1..=limits.max_depth.max(1) {
-            let (mut alpha, mut beta) = if depth >= 4 {
-                (best_score - 50, best_score + 50)
-            } else {
-                (-INF, INF)
-            };
-
-            let mut score = self.alphabeta(pos, &root_acc, depth as i8, alpha, beta, 0, true);
-            if self.aborted {
-                break;
-            }
-            if score <= alpha || score >= beta {
-                alpha = -INF;
-                beta = INF;
-                score = self.alphabeta(pos, &root_acc, depth as i8, alpha, beta, 0, true);
-                if self.aborted {
-                    break;
+        let (best_move, best_score, completed_depth, total_nodes, pv) = if num_threads <= 1 {
+            let mut worker = SearchWorker::new(
+                Arc::clone(&self.tt),
+                Arc::clone(&self.stop),
+                limits.time_limit_ms,
+            );
+            let (mv, sc, cd) =
+                worker.run_iterative_deepening(pos, &root_acc, &legal, limits.max_depth, 1);
+            let pv = worker.extract_pv(pos, cd as usize);
+            (mv, sc, cd, worker.nodes, pv)
+        } else {
+            let mut main_worker = SearchWorker::new(
+                Arc::clone(&self.tt),
+                Arc::clone(&self.stop),
+                limits.time_limit_ms,
+            );
+            let (mv, sc, cd, helper_nodes) = std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(num_threads - 1);
+                for tid in 1..num_threads {
+                    let tt = Arc::clone(&self.tt);
+                    let stop = Arc::clone(&self.stop);
+                    let legal_ref = &legal;
+                    let acc_ref = &root_acc;
+                    handles.push(scope.spawn(move || {
+                        let mut helper = SearchWorker::new(tt, stop, None);
+                        let start_d = 1 + (tid % 2) as u8;
+                        helper.run_iterative_deepening(
+                            pos,
+                            acc_ref,
+                            legal_ref,
+                            limits.max_depth,
+                            start_d.min(limits.max_depth.max(1)),
+                        );
+                        helper.nodes
+                    }));
                 }
-            }
 
-            let key = pos.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
-            if let Some(ref entry) = self.tt[(key as usize) & TT_MASK] {
-                if entry.key == key {
-                    if let Some(ref mv) = entry.best_move {
-                        best_move = mv.clone();
-                        best_score = score;
-                        completed_depth = depth;
+                let (mv, sc, cd) = main_worker.run_iterative_deepening(
+                    pos,
+                    &root_acc,
+                    &legal,
+                    limits.max_depth,
+                    1,
+                );
+                self.stop.store(true, Ordering::Relaxed);
+
+                let mut extra_nodes = 0u64;
+                for h in handles {
+                    if let Ok(n) = h.join() {
+                        extra_nodes += n;
                     }
                 }
-            }
+                (mv, sc, cd, extra_nodes)
+            });
+            let pv = main_worker.extract_pv(pos, cd as usize);
+            (mv, sc, cd, main_worker.nodes + helper_nodes, pv)
+        };
 
-            if score.abs() > MATE_SCORE - 100 {
-                break;
-            }
-        }
-
-        let pv = self.extract_pv(pos, completed_depth as usize);
         let best_uci = UciMove::from_standard(&best_move).to_string();
 
         let white_cp = match pos.turn() {
@@ -1181,7 +1483,7 @@ impl SearchEngine {
             score_cp: best_score,
             white_eval,
             depth: completed_depth,
-            nodes: self.nodes,
+            nodes: total_nodes,
             pv,
         })
     }

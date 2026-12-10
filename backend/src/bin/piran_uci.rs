@@ -43,7 +43,7 @@ fn parse_position(tokens: &[&str]) -> Option<Chess> {
 }
 
 fn parse_go_limits(tokens: &[&str], turn: Color) -> SearchLimits {
-    let mut max_depth = 8u8;
+    let mut explicit_depth: Option<u8> = None;
     let mut movetime: Option<u64> = None;
     let mut wtime: Option<u64> = None;
     let mut btime: Option<u64> = None;
@@ -55,7 +55,7 @@ fn parse_go_limits(tokens: &[&str], turn: Color) -> SearchLimits {
         match tokens[i] {
             "depth" if i + 1 < tokens.len() => {
                 if let Ok(d) = tokens[i + 1].parse::<u8>() {
-                    max_depth = d.clamp(1, 20);
+                    explicit_depth = Some(d.clamp(1, 32));
                 }
                 i += 2;
             }
@@ -93,6 +93,7 @@ fn parse_go_limits(tokens: &[&str], turn: Color) -> SearchLimits {
         remaining.map(|rem| ((rem / 28) + (inc / 2)).clamp(25, 10_000))
     };
 
+    let max_depth = explicit_depth.unwrap_or(if time_limit_ms.is_some() { 32 } else { 8 });
     SearchLimits {
         max_depth,
         time_limit_ms,
@@ -104,6 +105,10 @@ fn main() {
     let mut stdout = io::stdout();
     let mut pos = Chess::default();
     let mut engine = SearchEngine::new();
+    let default_threads = std::thread::available_parallelism()
+        .map(|n| n.get().min(4))
+        .unwrap_or(2);
+    engine.set_threads(default_threads);
 
     for line in stdin.lock().lines() {
         let Ok(raw) = line else { break };
@@ -114,10 +119,26 @@ fn main() {
 
         match tokens[0] {
             "uci" => {
-                let _ = writeln!(stdout, "id name Piran Engine 1.0");
+                let _ = writeln!(stdout, "id name Piran Engine 1.1");
                 let _ = writeln!(stdout, "id author Piran");
+                let _ = writeln!(
+                    stdout,
+                    "option name Threads type spin default {} min 1 max 16",
+                    default_threads
+                );
                 let _ = writeln!(stdout, "uciok");
                 let _ = stdout.flush();
+            }
+            "setoption" => {
+                if tokens.len() >= 5
+                    && tokens[1].eq_ignore_ascii_case("name")
+                    && tokens[2].eq_ignore_ascii_case("Threads")
+                    && tokens[3].eq_ignore_ascii_case("value")
+                {
+                    if let Ok(t) = tokens[4].parse::<usize>() {
+                        engine.set_threads(t);
+                    }
+                }
             }
             "isready" => {
                 let _ = writeln!(stdout, "readyok");

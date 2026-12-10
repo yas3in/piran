@@ -65,9 +65,14 @@ impl AppState {
             engine,
             model,
             chesscom,
-            piran_search: Arc::new(tokio::sync::Mutex::new(
-                crate::piran_engine::SearchEngine::new(),
-            )),
+            piran_search: Arc::new(tokio::sync::Mutex::new({
+                let mut s = crate::piran_engine::SearchEngine::new();
+                let threads = std::thread::available_parallelism()
+                    .map(|n| n.get().min(4))
+                    .unwrap_or(2);
+                s.set_threads(threads);
+                s
+            })),
             pgn_limits,
         }
     }
