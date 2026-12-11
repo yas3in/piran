@@ -237,7 +237,7 @@ export function ChessBoardPanel({
   }, [fen, isCheckmate, isInCheck, soundEnabled]);
 
   const legalTargets = useMemo(() => {
-    if (!selectedSquare) return new Set<string>();
+    if (!selectedSquare || chess.isGameOver()) return new Set<string>();
     const moves = chess.moves({ square: selectedSquare, verbose: true });
     return new Set(moves.map((m) => m.to));
   }, [chess, selectedSquare]);
@@ -289,6 +289,7 @@ export function ChessBoardPanel({
 
   const canMoveSide = useCallback(
     (pieceColor: 'w' | 'b') => {
+      if (chess.isGameOver() || chess.isCheckmate()) return false;
       if (allowMoveColor === 'none') return false;
       if (pieceColor !== chess.turn()) return false;
       if (allowMoveColor === 'both') return true;
@@ -299,6 +300,14 @@ export function ChessBoardPanel({
 
   const tryExecuteMove = useCallback(
     (fromSq: Square, toSq: Square): boolean => {
+      if (chess.isGameOver() || chess.isCheckmate()) {
+        setSelectedSquare(null);
+        return false;
+      }
+      const legalForSquare = chess.moves({ square: fromSq, verbose: true });
+      if (!legalForSquare.some((m) => m.to === toSq)) {
+        return false;
+      }
       try {
         const nextChess = new Chess(chess.fen());
         const moved = nextChess.move({ from: fromSq, to: toSq, promotion: 'q' });
@@ -398,6 +407,10 @@ export function ChessBoardPanel({
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (chess.isGameOver() || chess.isCheckmate()) {
+      setSelectedSquare(null);
+      return;
+    }
     if (soundEnabled) {
       unlockAudioContext();
     }

@@ -299,9 +299,10 @@ export function PlayPage({ t }: PlayPageProps) {
   }, [inMatch, isGameOver, confirmResign, playerColor]);
 
   const handlePlayerMove = (nextFen: string) => {
-    if (!inMatch || isGameOver || botMutation.isPending || viewPlyIndex !== moves.length) return;
+    if (!inMatch || isGameOver || isCheckmate || botMutation.isPending || viewPlyIndex !== moves.length) return;
 
     const prevChess = new Chess(latestFen);
+    if (prevChess.isGameOver() || prevChess.isCheckmate()) return;
     const turnNow: PlayerColor = prevChess.turn() === 'w' ? 'white' : 'black';
     if (turnNow !== playerColor) return;
 
