@@ -12,6 +12,7 @@ export type CoachId =
   | 'amirhossein'
   | 'mustache'
   | 'soozi'
+  | 'diyar'
   | 'moji'
   | 'mab-cr'
   | 'bober'
@@ -112,6 +113,14 @@ export const COACHES: CoachProfile[] = [
     category: 'coach',
     name: { en: 'Soozi', fa: 'استاد سوزی' },
     title: { en: 'Opening & Theory Coach', fa: 'مربی گشایش و تئوری' },
+  },
+  {
+    id: 'diyar',
+    elo: 1200,
+    avatar: '/coaches/diyar.jpg',
+    category: 'coach',
+    name: { en: 'Diyar', fa: 'استاد دیار' },
+    title: { en: 'Fearless & Sharp Coach', fa: 'مربی جسور و تیزبین' },
   },
   {
     id: 'moji',
@@ -266,6 +275,9 @@ export function generateCoachCommentary(
       if (coachId === 'soozi') {
         return `سلام! من استاد سوزی هستم. بیا ببینیم از گشایش تا میانه بازی چطور طرح‌ریزی کردی.${accNote}`;
       }
+      if (coachId === 'diyar') {
+        return `درود! من دیار هستم. بیایید ترکیب‌های تیز و لحظات سرنوشت‌ساز بازی را بررسی کنیم!${accNote}`;
+      }
       if (coachId === 'soozi-jr') {
         return `ایول! من سوزی جونیور هستم. بریم ببینیم کجاها حمله کردی و کجاها رقیب رو غافلگیر کردی!${accNote}`;
       }
@@ -310,6 +322,9 @@ export function generateCoachCommentary(
     }
     if (coachId === 'soozi') {
       return `Hi! I'm Coach Soozi. Let's review your opening ideas and middlegame transitions.${accNote}`;
+    }
+    if (coachId === 'diyar') {
+      return `Hey! I'm Coach Diyar. Let's analyze the sharpest combinations and turning points.${accNote}`;
     }
     if (coachId === 'soozi-jr') {
       return `Yo! I'm Soozi JR. Let's check the sharpest attacks and fastest tactical shots in your game!${accNote}`;
