@@ -17,7 +17,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 1. Start ML Inference Service if venv exists and artifact is trained
-if [[ -x "$ROOT_DIR/ml/.venv/bin/uvicorn" && -f "$ROOT_DIR/ml/artifacts/current/model.joblib" ]]; then
+if [[ -x "$ROOT_DIR/ml/.venv/bin/uvicorn" && ( -f "$ROOT_DIR/ml/artifacts/current/model.pt" || -f "$ROOT_DIR/ml/artifacts/current/model.joblib" ) ]]; then
   echo "[1/3] Starting ML Inference Service on http://localhost:8001 ..."
   (
     cd "$ROOT_DIR/ml"
@@ -27,7 +27,7 @@ if [[ -x "$ROOT_DIR/ml/.venv/bin/uvicorn" && -f "$ROOT_DIR/ml/artifacts/current/
   PIDS+=("$!")
   export ML_SERVICE_URL="http://localhost:8001"
 else
-  echo "[1/3] No trained ML artifact found yet; backend will use RuleFallbackModel."
+  echo "[1/3] Private ML service not present; using built-in Piran HalfKA engine & RuleFallbackModel."
 fi
 
 # 2. Start Rust Backend
