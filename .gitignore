@@ -9,16 +9,14 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 
-# Python / ML
+# Python / ML (kept private/local)
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 .pytest_cache/
 *.onnx
-ml/data/raw/
-ml/data/*.jsonl
-ml/artifacts/
+ml/
 
 # Environment & Secrets
 .env
