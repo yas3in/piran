@@ -170,6 +170,13 @@ export interface ModelMetadata {
   supported_classes: MoveClassification[];
 }
 
+export interface PositionEvalResponse {
+  white_evaluation: WhiteEvaluation;
+  best_move_uci: string | null;
+  depth: number;
+  principal_variation: string[];
+}
+
 export interface ChessComPlayerProfile {
   username: string;
   avatar: string | null;

@@ -11,6 +11,7 @@ import type {
   GameSummary,
   JobStatusResponse,
   ModelMetadata,
+  PositionEvalResponse,
   StartAnalysisResponse,
 } from '../types/piran';
 
@@ -104,5 +105,11 @@ export const piranApi = {
     requestJson<ArenaStepResponse>('/api/v1/arena/step', {
       method: 'POST',
       body: JSON.stringify({ fen, actor }),
+    }),
+
+  evaluatePosition: (fen: string): Promise<PositionEvalResponse> =>
+    requestJson<PositionEvalResponse>('/api/v1/engine/eval', {
+      method: 'POST',
+      body: JSON.stringify({ fen }),
     }),
 };

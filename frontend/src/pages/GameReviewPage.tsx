@@ -120,6 +120,13 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
       ? game.plies.find((p) => p.ply_index === selectedPlyIndex) ?? null
       : null;
 
+  const exploreEvalQuery = useQuery({
+    queryKey: ['explore-eval', explorationFen],
+    queryFn: () => piranApi.evaluatePosition(explorationFen!),
+    enabled: Boolean(explorationFen),
+    staleTime: 60_000,
+  });
+
   const currentFen =
     explorationFen ??
     selectedClassifiedPly?.analysis.fen_after ??
@@ -131,15 +138,18 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     ? null
     : selectedClassifiedPly?.analysis.actual_move_uci ?? fallbackPly?.uci ?? null;
 
-  const bestMoveUci =
-    explorationFen || selectedClassifiedPly?.classification.classification === 'best'
+  const bestMoveUci = explorationFen
+    ? exploreEvalQuery.data?.best_move_uci ?? null
+    : selectedClassifiedPly?.classification.classification === 'best'
       ? null
       : selectedClassifiedPly?.analysis.best_move_uci ?? null;
 
-  const currentEval: WhiteEvaluation = selectedClassifiedPly?.analysis.evaluation_after ?? {
-    type: 'centipawns',
-    value: 0,
-  };
+  const currentEval: WhiteEvaluation =
+    (explorationFen ? exploreEvalQuery.data?.white_evaluation : undefined) ??
+    selectedClassifiedPly?.analysis.evaluation_after ?? {
+      type: 'centipawns',
+      value: 0,
+    };
 
   const showJobBanner = Boolean(jobQuery.data && jobQuery.data.status !== 'completed');
 
@@ -235,6 +245,8 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
             {report && (
               <EngineAnalysisPanel
                 ply={selectedClassifiedPly}
+                isExploring={Boolean(explorationFen)}
+                explorationEval={exploreEvalQuery.data ?? null}
                 engineVersion={report.engine_version}
                 modelVersion={report.model_version}
                 t={t}
@@ -253,6 +265,8 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
                 locale={locale}
                 whiteAccuracy={report.white_accuracy}
                 blackAccuracy={report.black_accuracy}
+                isExploring={Boolean(explorationFen)}
+                explorationEval={exploreEvalQuery.data ?? null}
                 t={t}
                 onChangeCoach={setSelectedCoachId}
               />

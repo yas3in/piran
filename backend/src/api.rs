@@ -253,6 +253,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/admin/benchmark", get(get_admin_benchmark))
         .route("/api/v1/arena/step", post(arena_step_handler))
         .route("/api/v1/bot/move", post(play_bot_move_handler))
+        .route("/api/v1/engine/eval", post(eval_position_handler))
         .route(
             "/api/v1/chesscom/players/{username}/games",
             get(fetch_chesscom_player_games),
@@ -672,6 +673,62 @@ async fn play_bot_move_handler(
         is_check: pos.is_check(),
         is_checkmate: pos.is_checkmate(),
         is_game_over: pos.is_game_over(),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PositionEvalRequest {
+    pub fen: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PositionEvalResponse {
+    pub white_evaluation: WhiteEvaluation,
+    pub best_move_uci: Option<String>,
+    pub depth: u32,
+    pub principal_variation: Vec<String>,
+}
+
+async fn eval_position_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<PositionEvalRequest>,
+) -> Result<Json<PositionEvalResponse>, ApiError> {
+    let pos =
+        Position::from_fen(&payload.fen).map_err(|err| ApiError::BadRequest(err.to_string()))?;
+    if pos.is_game_over() {
+        let eval = if pos.is_checkmate() {
+            let winner_is_white = pos.side_to_move() == crate::domain::PlayerColor::Black;
+            WhiteEvaluation::Mate(if winner_is_white { 1 } else { -1 })
+        } else {
+            WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(0))
+        };
+        return Ok(Json(PositionEvalResponse {
+            white_evaluation: eval,
+            best_move_uci: None,
+            depth: 0,
+            principal_variation: Vec::new(),
+        }));
+    }
+
+    let res = state
+        .engine
+        .analyze_position(crate::engine::EngineSearchRequest {
+            fen: payload.fen,
+            side_to_move: pos.side_to_move(),
+            level: crate::domain::AnalysisLevel::Quick,
+            multi_pv: 1,
+        })
+        .await
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+
+    let top = res.lines.first();
+    Ok(Json(PositionEvalResponse {
+        white_evaluation: top
+            .map(|l| l.white_evaluation)
+            .unwrap_or(WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(0))),
+        best_move_uci: top.map(|l| l.best_move_uci.clone()),
+        depth: top.map(|l| l.depth).unwrap_or(0),
+        principal_variation: top.map(|l| l.principal_variation.clone()).unwrap_or_default(),
     }))
 }
 
