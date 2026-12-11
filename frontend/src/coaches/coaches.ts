@@ -161,7 +161,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-carlsen',
     elo: 2804,
-    avatar: '/coaches/gm-carlsen.svg',
+    avatar: '/coaches/gm-carlsen.jpg',
     category: 'grandmaster',
     name: { en: 'Magnus Carlsen', fa: 'مگنوس کارلسن' },
     title: { en: 'World #1 • NOR (FIDE 2804)', fa: 'رتبه ۱ جهان • نروژ' },
@@ -169,7 +169,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-caruana',
     elo: 2792,
-    avatar: '/coaches/gm-caruana.svg',
+    avatar: '/coaches/gm-caruana.jpg',
     category: 'grandmaster',
     name: { en: 'Fabiano Caruana', fa: 'فابیانو کاروانا' },
     title: { en: 'World #2 • USA (FIDE 2792)', fa: 'رتبه ۲ جهان • آمریکا' },
@@ -177,7 +177,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-nakamura',
     elo: 2792,
-    avatar: '/coaches/gm-nakamura.svg',
+    avatar: '/coaches/gm-nakamura.jpg',
     category: 'grandmaster',
     name: { en: 'Hikaru Nakamura', fa: 'هیکارو ناکامورا' },
     title: { en: 'World #2 • USA (FIDE 2792)', fa: 'رتبه ۲ جهان • آمریکا' },
@@ -185,7 +185,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-sindarov',
     elo: 2782,
-    avatar: '/coaches/gm-sindarov.svg',
+    avatar: '/coaches/gm-sindarov.jpg',
     category: 'grandmaster',
     name: { en: 'Javokhir Sindarov', fa: 'جاووهیر سینداروف' },
     title: { en: 'World #4 • UZB (FIDE 2782)', fa: 'رتبه ۴ جهان • ازبکستان' },
@@ -193,7 +193,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-weiyi',
     elo: 2758,
-    avatar: '/coaches/gm-weiyi.svg',
+    avatar: '/coaches/gm-weiyi.jpg',
     category: 'grandmaster',
     name: { en: 'Wei Yi', fa: 'وی یی' },
     title: { en: 'World #5 • CHN (FIDE 2758)', fa: 'رتبه ۵ جهان • چین' },
@@ -201,7 +201,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-so',
     elo: 2757,
-    avatar: '/coaches/gm-so.svg',
+    avatar: '/coaches/gm-so.jpg',
     category: 'grandmaster',
     name: { en: 'Wesley So', fa: 'وسلی سو' },
     title: { en: 'World #6 • USA (FIDE 2757)', fa: 'رتبه ۶ جهان • آمریکا' },
@@ -209,7 +209,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-firouzja',
     elo: 2756,
-    avatar: '/coaches/gm-firouzja.svg',
+    avatar: '/coaches/gm-firouzja.jpg',
     category: 'grandmaster',
     name: { en: 'Alireza Firouzja', fa: 'علیرضا فیروزجا' },
     title: { en: 'World #7 • FRA (FIDE 2756)', fa: 'رتبه ۷ جهان • فرانسه' },
@@ -217,7 +217,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-giri',
     elo: 2756,
-    avatar: '/coaches/gm-giri.svg',
+    avatar: '/coaches/gm-giri.jpg',
     category: 'grandmaster',
     name: { en: 'Anish Giri', fa: 'آنیش گیری' },
     title: { en: 'World #7 • NED (FIDE 2756)', fa: 'رتبه ۷ جهان • هلند' },
@@ -225,7 +225,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-abdusattorov',
     elo: 2751,
-    avatar: '/coaches/gm-abdusattorov.svg',
+    avatar: '/coaches/gm-abdusattorov.jpg',
     category: 'grandmaster',
     name: { en: 'Nodirbek Abdusattorov', fa: 'نودیربک عبدالستاروف' },
     title: { en: 'World #9 • UZB (FIDE 2751)', fa: 'رتبه ۹ جهان • ازبکستان' },
@@ -233,7 +233,7 @@ export const COACHES: CoachProfile[] = [
   {
     id: 'gm-praggnanandhaa',
     elo: 2751,
-    avatar: '/coaches/gm-praggnanandhaa.svg',
+    avatar: '/coaches/gm-praggnanandhaa.jpg',
     category: 'grandmaster',
     name: { en: 'R. Praggnanandhaa', fa: 'پراگناناندا' },
     title: { en: 'World #9 • IND (FIDE 2751)', fa: 'رتبه ۹ جهان • هند' },
