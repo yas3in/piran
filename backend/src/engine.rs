@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use shakmaty::{fen::Fen, uci::UciMove, CastlingMode, Chess, Position};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
@@ -325,26 +326,62 @@ impl StockfishUciAdapter {
             .ok_or_else(|| EngineError::Protocol("missing child stdout".to_string()))?;
         let mut reader = BufReader::new(stdout).lines();
 
-        let elo = request.target_elo.clamp(500, 3200);
+        let elo = request.target_elo.clamp(100, 3200);
+        let rng_seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| u64::from(d.subsec_nanos()) ^ d.as_secs())
+            .unwrap_or(42);
+
+        // True beginner Elo (100-400): Stockfish Skill Level 0 is still ~1100+ Elo,
+        // so blend random legal moves with depth-1 Stockfish proportional to rating.
+        if elo < 500 {
+            let random_pct = u64::from(((550 - elo) * 100 / 500).clamp(20, 92));
+            if (rng_seed % 100) < random_pct {
+                if let Ok(parsed) = request.fen.parse::<Fen>() {
+                    if let Ok(pos) = parsed.into_position::<Chess>(CastlingMode::Standard) {
+                        let legal = pos.legal_moves();
+                        if !legal.is_empty() {
+                            let pick_idx = ((rng_seed >> 7) as usize) % legal.len();
+                            let mv_uci = UciMove::from_standard(&legal[pick_idx]).to_string();
+                            let _ = child.kill().await;
+                            let _ = child.wait().await;
+                            return Ok(BotMoveResult {
+                                move_uci: mv_uci,
+                                white_evaluation: WhiteEvaluation::Centipawns(WhiteCentipawns(0)),
+                                depth: 1,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        let use_multipv_weak = (500..1320).contains(&elo);
         let setup_options = if elo >= 3000 {
             "setoption name Threads value 2\nsetoption name UCI_LimitStrength value false\nisready\n"
                 .to_string()
-        } else if elo < 1320 {
-            let skill = ((elo - 500) / 90).min(9);
+        } else if elo < 500 {
+            "setoption name Threads value 1\nsetoption name Skill Level value 0\nisready\n"
+                .to_string()
+        } else if use_multipv_weak {
+            let skill = ((elo - 500) / 100).min(8);
             format!(
-                "setoption name Threads value 1\nsetoption name Skill Level value {skill}\nisready\n"
+                "setoption name Threads value 1\nsetoption name Skill Level value {skill}\nsetoption name MultiPV value 5\nisready\n"
             )
         } else {
             format!(
                 "setoption name Threads value 1\nsetoption name UCI_LimitStrength value true\nsetoption name UCI_Elo value {elo}\nisready\n"
             )
         };
-        let movetime_ms = if elo >= 3000 {
-            350
-        } else if elo < 1320 {
-            100
+        let go_cmd = if elo < 500 {
+            format!("position fen {}\ngo depth 1\n", request.fen)
+        } else if use_multipv_weak {
+            let depth = 2 + (elo - 500) / 250;
+            format!("position fen {}\ngo depth {depth}\n", request.fen)
+        } else if elo >= 3000 {
+            format!("position fen {}\ngo movetime 350\n", request.fen)
         } else {
-            220
+            format!("position fen {}\ngo movetime 220\n", request.fen)
         };
 
         let search_fut = async {
@@ -364,17 +401,17 @@ impl StockfishUciAdapter {
                 }
             }
 
-            let go_cmd = format!(
-                "position fen {}\ngo movetime {}\n",
-                request.fen, movetime_ms
-            );
             writer.write_all(go_cmd.as_bytes()).await?;
             writer.flush().await?;
 
             let mut latest_line: Option<CandidateLine> = None;
+            let mut by_rank: BTreeMap<u8, CandidateLine> = BTreeMap::new();
             let mut best_move: Option<String> = None;
             while let Some(line) = reader.next_line().await? {
                 if let Some(parsed) = parse_uci_info_line(&line, request.side_to_move) {
+                    if use_multipv_weak {
+                        by_rank.insert(parsed.multipv_rank, parsed.clone());
+                    }
                     latest_line = Some(parsed);
                 } else if let Some(bm) = parse_uci_bestmove(&line) {
                     best_move = Some(bm);
@@ -385,7 +422,19 @@ impl StockfishUciAdapter {
             let _ = writer.write_all(b"quit\n").await;
             let _ = writer.flush().await;
 
-            let move_uci = best_move.ok_or(EngineError::NoBestMove)?;
+            let mut move_uci = best_move.ok_or(EngineError::NoBestMove)?;
+            if use_multipv_weak && by_rank.len() > 1 {
+                let top1_pct = u64::from(28 + ((elo - 500) * 52 / 820));
+                if (rng_seed % 100) >= top1_pct {
+                    let alts: Vec<&CandidateLine> =
+                        by_rank.values().filter(|c| c.multipv_rank > 1).collect();
+                    if !alts.is_empty() {
+                        let pick = ((rng_seed >> 7) as usize) % alts.len();
+                        move_uci = alts[pick].best_move_uci.clone();
+                        latest_line = Some(alts[pick].clone());
+                    }
+                }
+            }
             Ok::<BotMoveResult, EngineError>(BotMoveResult {
                 move_uci,
                 white_evaluation: latest_line

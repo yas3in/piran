@@ -1,10 +1,12 @@
 import { Cpu, Sparkles } from 'lucide-react';
-import type { ClassifiedPly } from '../types/piran';
+import type { ClassifiedPly, PositionEvalResponse } from '../types/piran';
 import { classificationVisual, formatWhiteEval } from '../utils/chessHelpers';
 import type { TranslationBundle } from '../i18n/translations';
 
 interface EngineAnalysisPanelProps {
   ply: ClassifiedPly | null;
+  isExploring?: boolean;
+  explorationEval?: PositionEvalResponse | null;
   engineVersion: string;
   modelVersion: string;
   t: TranslationBundle;
@@ -12,10 +14,69 @@ interface EngineAnalysisPanelProps {
 
 export function EngineAnalysisPanel({
   ply,
+  isExploring = false,
+  explorationEval = null,
   engineVersion,
   modelVersion,
   t,
 }: EngineAnalysisPanelProps) {
+  if (isExploring) {
+    return (
+      <div className="rounded-lg bg-[var(--bg-surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Cpu className="h-4 w-4 text-[var(--accent)]" />
+            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+              {t.engineAnalysisTitle} · {t.exploringLine}
+            </h3>
+          </div>
+          <span className="font-mono text-[11px] text-[var(--text-muted)]" dir="ltr">
+            {engineVersion}
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          <div className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-2">
+            <div className="text-[11px] text-[var(--text-muted)]">{t.evaluationLabel}</div>
+            <div className="tabular-nums mt-0.5 font-mono text-sm font-semibold" dir="ltr">
+              {explorationEval ? formatWhiteEval(explorationEval.white_evaluation) : '...'}
+            </div>
+          </div>
+          <div className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-2">
+            <div className="text-[11px] text-[var(--text-muted)]">{t.bestMoveLabel}</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--accent)]" dir="ltr">
+              {explorationEval?.best_move_uci ?? '—'}
+            </div>
+          </div>
+          <div className="rounded-md bg-[var(--bg-subtle)] px-2.5 py-2">
+            <div className="text-[11px] text-[var(--text-muted)]">{t.depthLabel}</div>
+            <div className="tabular-nums mt-0.5 font-mono text-sm font-semibold">
+              {explorationEval ? explorationEval.depth : '—'}
+            </div>
+          </div>
+        </div>
+
+        {explorationEval && explorationEval.principal_variation.length > 0 && (
+          <div className="mt-3">
+            <div className="text-[11px] font-medium text-[var(--text-muted)]">
+              {t.principalVariationLabel}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-xs" dir="ltr">
+              {explorationEval.principal_variation.map((m, idx) => (
+                <span
+                  key={`${m}-${idx}`}
+                  className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[var(--text-primary)]"
+                >
+                  {m}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (!ply) {
     return (
       <div className="rounded-lg bg-[var(--bg-surface)] p-4">

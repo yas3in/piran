@@ -116,13 +116,15 @@ export function PlayPage({ t }: PlayPageProps) {
     mutationFn: async ({
       targetFen,
       elo,
+      usePiranEngine,
       sessionId,
     }: {
       targetFen: string;
       elo: number;
+      usePiranEngine: boolean;
       sessionId: number;
     }) => {
-      const res = await piranApi.playBotMove(targetFen, elo);
+      const res = await piranApi.playBotMove(targetFen, elo, usePiranEngine);
       return { res, sessionId };
     },
     onSuccess: ({ res, sessionId }) => {
@@ -272,9 +274,14 @@ export function PlayPage({ t }: PlayPageProps) {
     setInMatch(true);
 
     if (resolvedColor === 'black') {
-      botMutation.mutate({ targetFen: INITIAL_FEN, elo: coach.elo, sessionId });
+      botMutation.mutate({
+        targetFen: INITIAL_FEN,
+        elo: coach.elo,
+        usePiranEngine: Boolean(coach.usesPiranEngine),
+        sessionId,
+      });
     }
-  }, [colorPreference, activeTimeControl.initialSec, coach.elo, botMutation]);
+  }, [colorPreference, activeTimeControl.initialSec, coach.elo, coach.usesPiranEngine, botMutation]);
 
   const handleResign = useCallback(() => {
     if (!inMatch || isGameOver) return;
@@ -351,6 +358,7 @@ export function PlayPage({ t }: PlayPageProps) {
     botMutation.mutate({
       targetFen: nextFen,
       elo: coach.elo,
+      usePiranEngine: Boolean(coach.usesPiranEngine),
       sessionId: matchSessionRef.current,
     });
   };
@@ -379,40 +387,86 @@ export function PlayPage({ t }: PlayPageProps) {
           <p className="mt-1 text-sm text-[var(--text-secondary)]">{t.selectOpponentPrompt}</p>
         </div>
 
-        {/* Opponent Roster */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {COACHES.map((c) => {
-            const isSelected = c.id === selectedCoachId;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setSelectedCoachId(c.id)}
-                className={`flex items-center gap-3.5 rounded-lg p-3.5 text-start transition-colors ${
-                  isSelected
-                    ? 'bg-[var(--accent-soft)] shadow-xs'
-                    : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <img
-                  src={c.avatar}
-                  alt={c.name[locale]}
-                  className="h-14 w-14 shrink-0 rounded-full bg-white object-cover shadow-xs"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                      {c.name[locale]}
-                    </span>
-                    <span className="tabular-nums shrink-0 rounded bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--accent)]">
-                      {c.elo} Elo
-                    </span>
+        {/* Section 1: Coaches & Piran AI */}
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-bold tracking-wide text-[var(--text-primary)]">
+            {t.coachesSectionTitle}
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {COACHES.filter((c) => c.category === 'coach').map((c) => {
+              const isSelected = c.id === selectedCoachId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedCoachId(c.id)}
+                  className={`flex items-center gap-3.5 rounded-lg p-3.5 text-start transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] shadow-xs'
+                      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <img
+                    src={c.avatar}
+                    alt={c.name[locale]}
+                    className="h-14 w-14 shrink-0 rounded-full bg-white object-cover shadow-xs"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {c.name[locale]}
+                      </span>
+                      <span className="tabular-nums shrink-0 rounded bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--accent)]">
+                        {c.elo} Elo
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">{c.title[locale]}</div>
                   </div>
-                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">{c.title[locale]}</div>
-                </div>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section 2: World Top 10 Grandmasters */}
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-bold tracking-wide text-[#76453B] dark:text-[#B19470]">
+            {t.grandmastersSectionTitle}
+          </h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {COACHES.filter((c) => c.category === 'grandmaster').map((c) => {
+              const isSelected = c.id === selectedCoachId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedCoachId(c.id)}
+                  className={`flex items-center gap-3.5 rounded-lg p-3.5 text-start transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] shadow-xs'
+                      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <img
+                    src={c.avatar}
+                    alt={c.name[locale]}
+                    className="h-14 w-14 shrink-0 rounded-full bg-[#232931] object-cover shadow-xs"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {c.name[locale]}
+                      </span>
+                      <span className="tabular-nums shrink-0 rounded bg-[#76453B]/15 px-2 py-0.5 font-mono text-xs font-semibold text-[#76453B] dark:bg-[#B19470]/20 dark:text-[#B19470]">
+                        {c.elo} Elo
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">{c.title[locale]}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Color, Time Control & Start Match Card */}

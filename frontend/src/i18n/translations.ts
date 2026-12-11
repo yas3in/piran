@@ -26,6 +26,8 @@ export interface TranslationBundle {
   homeCardReviewDesc: string;
   homeCardAdminTitle: string;
   homeCardAdminDesc: string;
+  coachesSectionTitle: string;
+  grandmastersSectionTitle: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -179,6 +181,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     homeCardAdminTitle: 'Admin & Live Arena',
     homeCardAdminDesc:
       'Watch Piran Engine compete live against Stockfish Max and inspect ML accuracy and confusion matrices.',
+    coachesSectionTitle: 'Coaches & Piran AI',
+    grandmastersSectionTitle: 'World Top 10 Grandmasters (Real FIDE Elo)',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -361,6 +365,8 @@ export const translations: Record<Locale, TranslationBundle> = {
     homeCardAdminTitle: 'ادمین و آرنای زنده',
     homeCardAdminDesc:
       'تماشای رقابت زنده موتور پیران با Stockfish Max و مشاهده بنچمارک Elo و ماتریس سردرگمی مدل.',
+    coachesSectionTitle: 'استادها و هوش مصنوعی پیران',
+    grandmastersSectionTitle: '۱۰ استاد بزرگ برتر شطرنج جهان (ریتینگ واقعی FIDE)',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',
