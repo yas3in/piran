@@ -116,13 +116,15 @@ export function PlayPage({ t }: PlayPageProps) {
     mutationFn: async ({
       targetFen,
       elo,
+      usePiranEngine,
       sessionId,
     }: {
       targetFen: string;
       elo: number;
+      usePiranEngine: boolean;
       sessionId: number;
     }) => {
-      const res = await piranApi.playBotMove(targetFen, elo);
+      const res = await piranApi.playBotMove(targetFen, elo, usePiranEngine);
       return { res, sessionId };
     },
     onSuccess: ({ res, sessionId }) => {
@@ -272,9 +274,14 @@ export function PlayPage({ t }: PlayPageProps) {
     setInMatch(true);
 
     if (resolvedColor === 'black') {
-      botMutation.mutate({ targetFen: INITIAL_FEN, elo: coach.elo, sessionId });
+      botMutation.mutate({
+        targetFen: INITIAL_FEN,
+        elo: coach.elo,
+        usePiranEngine: Boolean(coach.usesPiranEngine),
+        sessionId,
+      });
     }
-  }, [colorPreference, activeTimeControl.initialSec, coach.elo, botMutation]);
+  }, [colorPreference, activeTimeControl.initialSec, coach.elo, coach.usesPiranEngine, botMutation]);
 
   const handleResign = useCallback(() => {
     if (!inMatch || isGameOver) return;
@@ -351,6 +358,7 @@ export function PlayPage({ t }: PlayPageProps) {
     botMutation.mutate({
       targetFen: nextFen,
       elo: coach.elo,
+      usePiranEngine: Boolean(coach.usesPiranEngine),
       sessionId: matchSessionRef.current,
     });
   };

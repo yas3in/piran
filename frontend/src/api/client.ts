@@ -83,10 +83,18 @@ export const piranApi = {
       `/api/v1/chesscom/players/${encodeURIComponent(username.trim())}/games?reviewed_only=${reviewedOnly}`,
     ),
 
-  playBotMove: (fen: string, targetElo: number): Promise<BotMoveResponse> =>
+  playBotMove: (
+    fen: string,
+    targetElo: number,
+    usePiranEngine = false,
+  ): Promise<BotMoveResponse> =>
     requestJson<BotMoveResponse>('/api/v1/bot/move', {
       method: 'POST',
-      body: JSON.stringify({ fen, target_elo: targetElo }),
+      body: JSON.stringify({
+        fen,
+        target_elo: targetElo,
+        use_piran_engine: usePiranEngine,
+      }),
     }),
 
   getAdminBenchmark: (): Promise<AdminBenchmarkResponse> =>

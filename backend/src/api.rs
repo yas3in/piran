@@ -608,6 +608,8 @@ async fn arena_step_handler(
 pub struct BotMoveHttpRequest {
     pub fen: String,
     pub target_elo: u16,
+    #[serde(default)]
+    pub use_piran_engine: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -633,25 +635,40 @@ async fn play_bot_move_handler(
     }
 
     let side_to_move = pos.side_to_move();
-    let bot_res = state
-        .engine
-        .play_bot_move(BotMoveRequest {
-            fen: payload.fen,
-            side_to_move,
-            target_elo: payload.target_elo,
-        })
-        .await
-        .map_err(|err| ApiError::Internal(err.to_string()))?;
+    let (move_uci, white_evaluation) = if payload.use_piran_engine {
+        let mut piran = state.piran_search.lock().await;
+        let outcome = crate::piran_engine::search_position_fen_with(
+            &mut piran,
+            &payload.fen,
+            crate::piran_engine::SearchLimits {
+                max_depth: 16,
+                time_limit_ms: Some(400),
+            },
+        )
+        .map_err(ApiError::Internal)?;
+        (outcome.best_move_uci, outcome.white_eval)
+    } else {
+        let bot_res = state
+            .engine
+            .play_bot_move(BotMoveRequest {
+                fen: payload.fen,
+                side_to_move,
+                target_elo: payload.target_elo,
+            })
+            .await
+            .map_err(|err| ApiError::Internal(err.to_string()))?;
+        (bot_res.move_uci, bot_res.white_evaluation)
+    };
 
     let applied = pos
-        .play_uci(&bot_res.move_uci)
+        .play_uci(&move_uci)
         .map_err(|err| ApiError::Internal(err.to_string()))?;
 
     Ok(Json(BotMoveHttpResponse {
         move_uci: applied.uci,
         move_san: applied.san,
         fen_after: applied.fen_after,
-        white_evaluation: bot_res.white_evaluation,
+        white_evaluation,
         is_check: pos.is_check(),
         is_checkmate: pos.is_checkmate(),
         is_game_over: pos.is_game_over(),

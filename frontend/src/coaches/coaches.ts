@@ -3,112 +3,155 @@ import type { ClassifiedPly, WhiteEvaluation } from '../types/piran';
 import { formatWhiteEval } from '../utils/chessHelpers';
 
 export type CoachId =
-  | 'mustache'
-  | 'bober'
-  | 'matin-khan'
-  | 'soozi'
+  | 'tier-100'
+  | 'tier-200'
+  | 'tier-300'
   | 'soozi-jr'
+  | 'tier-500'
+  | 'tier-600'
+  | 'tier-700'
+  | 'mustache'
+  | 'tier-900'
+  | 'soozi'
+  | 'tier-1200'
+  | 'moji'
   | 'mab-cr'
-  | 'moji';
+  | 'bober'
+  | 'tier-2000'
+  | 'matin-khan'
+  | 'piran';
 
 export interface CoachProfile {
   id: CoachId;
   elo: number;
   avatar: string;
+  usesPiranEngine?: boolean;
   name: Record<Locale, string>;
   title: Record<Locale, string>;
 }
 
 export const COACHES: CoachProfile[] = [
   {
+    id: 'tier-100',
+    elo: 100,
+    avatar: '/coaches/tier-100.svg',
+    name: { en: 'Novice Pawn', fa: 'سرباز تازه‌کار' },
+    title: { en: 'First Steps (100 Elo)', fa: 'گام‌های اول (۱۰۰)' },
+  },
+  {
+    id: 'tier-200',
+    elo: 200,
+    avatar: '/coaches/tier-200.svg',
+    name: { en: 'Woodpecker', fa: 'چوب‌شکن' },
+    title: { en: 'Basic Piece Moves (200 Elo)', fa: 'آشنایی با مهره‌ها (۲۰۰)' },
+  },
+  {
+    id: 'tier-300',
+    elo: 300,
+    avatar: '/coaches/tier-300.svg',
+    name: { en: 'Club Beginner', fa: 'مبتدی باشگاه' },
+    title: { en: 'Simple Captures (300 Elo)', fa: 'زدن مهره‌های ساده (۳۰۰)' },
+  },
+  {
     id: 'soozi-jr',
-    elo: 800,
+    elo: 400,
     avatar: '/coaches/soozi-jr.jpg',
-    name: {
-      en: 'Soozi JR',
-      fa: 'استاد سوزی جونیور',
-    },
-    title: {
-      en: 'Aggressive & Blitz Coach',
-      fa: 'مربی تهاجمی و بلیتس',
-    },
+    name: { en: 'Soozi JR', fa: 'استاد سوزی جونیور' },
+    title: { en: 'Aggressive & Blitz Coach', fa: 'مربی تهاجمی و بلیتس' },
+  },
+  {
+    id: 'tier-500',
+    elo: 500,
+    avatar: '/coaches/tier-500.svg',
+    name: { en: 'Bishop Apprentice', fa: 'شاگرد فیل' },
+    title: { en: 'Center & Development (500 Elo)', fa: 'مرکز و گسترش مهره (۵۰۰)' },
+  },
+  {
+    id: 'tier-600',
+    elo: 600,
+    avatar: '/coaches/tier-600.svg',
+    name: { en: 'Fork Hunter', fa: 'شکارچی چنگال' },
+    title: { en: 'Basic Tactics (600 Elo)', fa: 'تاکتیک‌های پایه (۶۰۰)' },
+  },
+  {
+    id: 'tier-700',
+    elo: 700,
+    avatar: '/coaches/tier-700.svg',
+    name: { en: 'Rook Guard', fa: 'نگهبان رخ' },
+    title: { en: 'Open Files & Castling (700 Elo)', fa: 'ستون باز و قلعه (۷۰۰)' },
   },
   {
     id: 'mustache',
-    elo: 1000,
+    elo: 800,
     avatar: '/coaches/mustache.jpg',
-    name: {
-      en: 'Mustache',
-      fa: 'استاد سیبیل',
-    },
-    title: {
-      en: 'Tactical & Practical Coach',
-      fa: 'مربی تاکتیکی و عمل‌گرا',
-    },
+    name: { en: 'Mustache', fa: 'استاد سیبیل' },
+    title: { en: 'Tactical & Practical Coach', fa: 'مربی تاکتیکی و عمل‌گرا' },
+  },
+  {
+    id: 'tier-900',
+    elo: 900,
+    avatar: '/coaches/tier-900.svg',
+    name: { en: 'Castle Keeper', fa: 'قلعه‌دار' },
+    title: { en: 'Solid Fundamentals (900 Elo)', fa: 'اصول محکم بازی (۹۰۰)' },
   },
   {
     id: 'soozi',
-    elo: 1200,
+    elo: 1000,
     avatar: '/coaches/soozi.jpg',
-    name: {
-      en: 'Soozi',
-      fa: 'استاد سوزی',
-    },
-    title: {
-      en: 'Opening & Theory Coach',
-      fa: 'مربی گشایش و تئوری',
-    },
+    name: { en: 'Soozi', fa: 'استاد سوزی' },
+    title: { en: 'Opening & Theory Coach', fa: 'مربی گشایش و تئوری' },
+  },
+  {
+    id: 'tier-1200',
+    elo: 1200,
+    avatar: '/coaches/tier-1200.svg',
+    name: { en: 'Queen Tactician', fa: 'تاکتیسین وزیر' },
+    title: { en: 'Intermediate Combinations (1200 Elo)', fa: 'ترکیب‌های میانی (۱۲۰۰)' },
   },
   {
     id: 'moji',
-    elo: 1350,
+    elo: 1400,
     avatar: '/coaches/moji.jpg',
-    name: {
-      en: 'Moji',
-      fa: 'استاد موجی',
-    },
-    title: {
-      en: 'Creative & Dynamic Coach',
-      fa: 'مربی خلاق و پویا',
-    },
+    name: { en: 'Moji', fa: 'استاد موجی' },
+    title: { en: 'Creative & Dynamic Coach', fa: 'مربی خلاق و پویا' },
   },
   {
     id: 'mab-cr',
-    elo: 1450,
+    elo: 1600,
     avatar: '/coaches/mab-cr.jpg',
-    name: {
-      en: 'Mab CR',
-      fa: 'استاد ماب سی ار',
-    },
-    title: {
-      en: 'Defense & Counterattack Coach',
-      fa: 'مربی دفاع و ضدحمله',
-    },
+    name: { en: 'Mab CR', fa: 'استاد ماب سی ار' },
+    title: { en: 'Defense & Counterattack Coach', fa: 'مربی دفاع و ضدحمله' },
   },
   {
     id: 'bober',
-    elo: 1650,
+    elo: 1800,
     avatar: '/coaches/bober.jpg',
-    name: {
-      en: 'Bober',
-      fa: 'استاد بوبر',
-    },
-    title: {
-      en: 'Positional & Strategic Coach',
-      fa: 'مربی استراتژیک و پوزیشنی',
-    },
+    name: { en: 'Bober', fa: 'استاد بوبر' },
+    title: { en: 'Positional & Strategic Coach', fa: 'مربی استراتژیک و پوزیشنی' },
+  },
+  {
+    id: 'tier-2000',
+    elo: 2000,
+    avatar: '/coaches/tier-2000.svg',
+    name: { en: 'Candidate Master', fa: 'کاندیدای استادی' },
+    title: { en: 'Expert Calculation (2000 Elo)', fa: 'محاسبه پیشرفته (۲۰۰۰)' },
   },
   {
     id: 'matin-khan',
-    elo: 1900,
+    elo: 2200,
     avatar: '/coaches/matin-khan.jpg',
-    name: {
-      en: 'Matin Khan',
-      fa: 'استاد متین خان',
-    },
+    name: { en: 'Matin Khan', fa: 'استاد متین خان' },
+    title: { en: 'Calculation & Endgame Coach', fa: 'مربی محاسبه و آخربازی' },
+  },
+  {
+    id: 'piran',
+    elo: 2323,
+    avatar: '/coaches/piran.jpg',
+    usesPiranEngine: true,
+    name: { en: 'Piran (AI Model)', fa: 'حکیم پیران (مدل پیران)' },
     title: {
-      en: 'Calculation & Endgame Coach',
-      fa: 'مربی محاسبه و آخربازی',
+      en: 'Piran HalfKA NNUE + Lazy SMP Engine',
+      fa: 'موتور اختصاصی پیران (HalfKA + Lazy SMP)',
     },
   },
 ];
@@ -148,6 +191,9 @@ export function generateCoachCommentary(
       if (coachId === 'moji') {
         return `سلام! من موجی هستم. بیایید ایده‌های خلاقانه و پویایی مهره‌ها را بررسی کنیم!${accNote}`;
       }
+      if (coachId === 'piran') {
+        return `درود بر تو! من حکیم پیران هستم. بیایید با دقت موتور HalfKA تمام ظرافت‌های پوزیشن را بررسی کنیم.${accNote}`;
+      }
       return `سلام! من استاد سیبیل هستم. روی هر حرکت کلیک کن تا باهم بررسیش کنیم.${accNote}`;
     }
     const accNote =
@@ -171,6 +217,9 @@ export function generateCoachCommentary(
     }
     if (coachId === 'moji') {
       return `Hey! I'm Coach Moji. Let's look at the creative ideas and dynamic piece play!${accNote}`;
+    }
+    if (coachId === 'piran') {
+      return `Greetings! I am Piran. Let's examine every tactical and positional nuance with my HalfKA engine.${accNote}`;
     }
     return `Hey! I'm Coach Mustache. Click any move and let's break it down together.${accNote}`;
   }
