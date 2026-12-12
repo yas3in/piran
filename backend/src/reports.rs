@@ -66,11 +66,7 @@ pub async fn build_game_report(
     for ply in raw.plies {
         let features = extract_features(&ply);
         let classification = classifier
-            .classify_with_context(
-                &features,
-                Some(&ply.fen_before),
-                Some(&ply.actual_move_uci),
-            )
+            .classify_with_context(&features, Some(&ply.fen_before), Some(&ply.actual_move_uci))
             .await?;
 
         match ply.player_color {

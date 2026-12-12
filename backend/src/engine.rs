@@ -305,6 +305,35 @@ impl EngineAnalyzer for StockfishUciAdapter {
 
 impl StockfishUciAdapter {
     async fn run_bot_search(&self, request: BotMoveRequest) -> Result<BotMoveResult, EngineError> {
+        let elo = request.target_elo.clamp(100, 3200);
+        let rng_seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| u64::from(d.subsec_nanos()) ^ d.as_secs())
+            .unwrap_or(42);
+
+        // True beginner Elo (100-400): Stockfish Skill Level 0 is still ~1100+ Elo,
+        // so blend random legal moves with depth-1 Stockfish proportional to rating
+        // without spawning Stockfish when a random move is chosen.
+        if elo < 500 {
+            let random_pct = u64::from(((550 - elo) * 100 / 500).clamp(20, 92));
+            if (rng_seed % 100) < random_pct {
+                if let Ok(parsed) = request.fen.parse::<Fen>() {
+                    if let Ok(pos) = parsed.into_position::<Chess>(CastlingMode::Standard) {
+                        let legal = pos.legal_moves();
+                        if !legal.is_empty() {
+                            let pick_idx = ((rng_seed >> 7) as usize) % legal.len();
+                            let mv_uci = UciMove::from_standard(&legal[pick_idx]).to_string();
+                            return Ok(BotMoveResult {
+                                move_uci: mv_uci,
+                                white_evaluation: WhiteEvaluation::Centipawns(WhiteCentipawns(0)),
+                                depth: 1,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
         let mut child: Child = Command::new(&self.binary_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -325,36 +354,6 @@ impl StockfishUciAdapter {
             .take()
             .ok_or_else(|| EngineError::Protocol("missing child stdout".to_string()))?;
         let mut reader = BufReader::new(stdout).lines();
-
-        let elo = request.target_elo.clamp(100, 3200);
-        let rng_seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| u64::from(d.subsec_nanos()) ^ d.as_secs())
-            .unwrap_or(42);
-
-        // True beginner Elo (100-400): Stockfish Skill Level 0 is still ~1100+ Elo,
-        // so blend random legal moves with depth-1 Stockfish proportional to rating.
-        if elo < 500 {
-            let random_pct = u64::from(((550 - elo) * 100 / 500).clamp(20, 92));
-            if (rng_seed % 100) < random_pct {
-                if let Ok(parsed) = request.fen.parse::<Fen>() {
-                    if let Ok(pos) = parsed.into_position::<Chess>(CastlingMode::Standard) {
-                        let legal = pos.legal_moves();
-                        if !legal.is_empty() {
-                            let pick_idx = ((rng_seed >> 7) as usize) % legal.len();
-                            let mv_uci = UciMove::from_standard(&legal[pick_idx]).to_string();
-                            let _ = child.kill().await;
-                            let _ = child.wait().await;
-                            return Ok(BotMoveResult {
-                                move_uci: mv_uci,
-                                white_evaluation: WhiteEvaluation::Centipawns(WhiteCentipawns(0)),
-                                depth: 1,
-                            });
-                        }
-                    }
-                }
-            }
-        }
 
         let use_multipv_weak = (500..1320).contains(&elo);
         let setup_options = if elo >= 3000 {
@@ -423,15 +422,18 @@ impl StockfishUciAdapter {
             let _ = writer.flush().await;
 
             let mut move_uci = best_move.ok_or(EngineError::NoBestMove)?;
-            if use_multipv_weak && by_rank.len() > 1 {
-                let top1_pct = u64::from(28 + ((elo - 500) * 52 / 820));
-                if (rng_seed % 100) >= top1_pct {
-                    let alts: Vec<&CandidateLine> =
-                        by_rank.values().filter(|c| c.multipv_rank > 1).collect();
-                    if !alts.is_empty() {
-                        let pick = ((rng_seed >> 7) as usize) % alts.len();
-                        move_uci = alts[pick].best_move_uci.clone();
-                        latest_line = Some(alts[pick].clone());
+            if use_multipv_weak && !by_rank.is_empty() {
+                latest_line = by_rank.get(&1).cloned().or(latest_line);
+                if by_rank.len() > 1 {
+                    let top1_pct = u64::from(28 + ((elo - 500) * 52 / 820));
+                    if (rng_seed % 100) >= top1_pct {
+                        let alts: Vec<&CandidateLine> =
+                            by_rank.values().filter(|c| c.multipv_rank > 1).collect();
+                        if !alts.is_empty() {
+                            let pick = ((rng_seed >> 7) as usize) % alts.len();
+                            move_uci = alts[pick].best_move_uci.clone();
+                            latest_line = Some(alts[pick].clone());
+                        }
                     }
                 }
             }

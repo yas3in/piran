@@ -4,8 +4,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use shakmaty::{
-    fen::Fen, uci::UciMove, Bitboard, CastlingMode, Chess, Color, File, Move, Position, Rank, Role,
-    Square, zobrist::{Zobrist64, ZobristHash},
+    fen::Fen,
+    uci::UciMove,
+    zobrist::{Zobrist64, ZobristHash},
+    Bitboard, CastlingMode, Chess, Color, File, Move, Position, Rank, Role, Square,
 };
 
 use crate::domain::WhiteCentipawns;
@@ -195,7 +197,14 @@ impl NnueAccumulator {
     }
 
     #[inline]
-    fn sub_side(arr: &mut [i32; NNUE_H1], sq: Square, role: Role, color: Color, persp: Color, bm: (usize, bool)) {
+    fn sub_side(
+        arr: &mut [i32; NNUE_H1],
+        sq: Square,
+        role: Role,
+        color: Color,
+        persp: Color,
+        bm: (usize, bool),
+    ) {
         let net = &*NNUE_NET;
         let idx = nnue_persp_index(sq, role, color, persp, bm);
         let row = &net.w1_flat[idx * NNUE_H1..(idx + 1) * NNUE_H1];
@@ -205,7 +214,14 @@ impl NnueAccumulator {
     }
 
     #[inline]
-    fn add_side(arr: &mut [i32; NNUE_H1], sq: Square, role: Role, color: Color, persp: Color, bm: (usize, bool)) {
+    fn add_side(
+        arr: &mut [i32; NNUE_H1],
+        sq: Square,
+        role: Role,
+        color: Color,
+        persp: Color,
+        bm: (usize, bool),
+    ) {
         let net = &*NNUE_NET;
         let idx = nnue_persp_index(sq, role, color, persp, bm);
         let row = &net.w1_flat[idx * NNUE_H1..(idx + 1) * NNUE_H1];
@@ -233,7 +249,14 @@ impl NnueAccumulator {
                 } else {
                     let mut w = self.white;
                     Self::sub_side(&mut w, *from, *role, us, Color::White, new_w);
-                    Self::add_side(&mut w, *to, promotion.unwrap_or(*role), us, Color::White, new_w);
+                    Self::add_side(
+                        &mut w,
+                        *to,
+                        promotion.unwrap_or(*role),
+                        us,
+                        Color::White,
+                        new_w,
+                    );
                     if let Some(cap_role) = capture {
                         Self::sub_side(&mut w, *to, *cap_role, !us, Color::White, new_w);
                     }
@@ -244,7 +267,14 @@ impl NnueAccumulator {
                 } else {
                     let mut b = self.black;
                     Self::sub_side(&mut b, *from, *role, us, Color::Black, new_b);
-                    Self::add_side(&mut b, *to, promotion.unwrap_or(*role), us, Color::Black, new_b);
+                    Self::add_side(
+                        &mut b,
+                        *to,
+                        promotion.unwrap_or(*role),
+                        us,
+                        Color::Black,
+                        new_b,
+                    );
                     if let Some(cap_role) = capture {
                         Self::sub_side(&mut b, *to, *cap_role, !us, Color::Black, new_b);
                     }
@@ -263,10 +293,24 @@ impl NnueAccumulator {
                 let cap_sq = Square::from_coords(to.file(), from.rank());
                 Self::sub_side(&mut next.white, *from, Role::Pawn, us, Color::White, new_w);
                 Self::add_side(&mut next.white, *to, Role::Pawn, us, Color::White, new_w);
-                Self::sub_side(&mut next.white, cap_sq, Role::Pawn, !us, Color::White, new_w);
+                Self::sub_side(
+                    &mut next.white,
+                    cap_sq,
+                    Role::Pawn,
+                    !us,
+                    Color::White,
+                    new_w,
+                );
                 Self::sub_side(&mut next.black, *from, Role::Pawn, us, Color::Black, new_b);
                 Self::add_side(&mut next.black, *to, Role::Pawn, us, Color::Black, new_b);
-                Self::sub_side(&mut next.black, cap_sq, Role::Pawn, !us, Color::Black, new_b);
+                Self::sub_side(
+                    &mut next.black,
+                    cap_sq,
+                    Role::Pawn,
+                    !us,
+                    Color::Black,
+                    new_b,
+                );
                 next
             }
             Move::Castle { .. } | Move::Put { .. } => Self::from_pos(pos_after),
@@ -363,7 +407,10 @@ pub struct SearchOutcome {
 fn encode_move_u16(mv: &Move) -> u16 {
     let from = mv.from().map(|s| s as u16).unwrap_or(0) & 0x3F;
     let to = (mv.to() as u16) & 0x3F;
-    let promo = mv.promotion().map(|r| (role_index(r) as u16) & 0x7).unwrap_or(0);
+    let promo = mv
+        .promotion()
+        .map(|r| (role_index(r) as u16) & 0x7)
+        .unwrap_or(0);
     (1u16 << 15) | (promo << 12) | (to << 6) | from
 }
 
@@ -412,12 +459,9 @@ impl SharedTT {
     #[inline]
     fn probe(&self, key: u64) -> Option<(i8, i32, Bound, u16)> {
         let e = &self.entries[(key as usize) & TT_MASK];
-        let data = e.data.load(Ordering::Relaxed);
-        if data == 0 {
-            return None;
-        }
-        let key_xor = e.key_xor.load(Ordering::Relaxed);
-        if (key_xor ^ data) != key {
+        let key_xor = e.key_xor.load(Ordering::Acquire);
+        let data = e.data.load(Ordering::Acquire);
+        if data == 0 || (key_xor ^ data) != key {
             return None;
         }
         let score = (data & 0xFFFF) as u16 as i16 as i32;
@@ -434,13 +478,21 @@ impl SharedTT {
     #[inline]
     fn store(&self, key: u64, depth: i8, score: i32, bound: Bound, move_u16: u16) {
         let e = &self.entries[(key as usize) & TT_MASK];
+        let old_data = e.data.load(Ordering::Relaxed);
+        if old_data != 0 {
+            let old_key_xor = e.key_xor.load(Ordering::Relaxed);
+            let old_depth = ((old_data >> 16) & 0xFF) as u8 as i8;
+            if (old_key_xor ^ old_data) == key && old_depth > depth {
+                return;
+            }
+        }
         let clamped = score.clamp(-30_000, 30_000) as i16 as u16 as u64;
         let data = clamped
             | (((depth as u8) as u64) << 16)
             | (((bound as u8) as u64) << 24)
             | ((u64::from(move_u16)) << 26);
-        e.data.store(data, Ordering::Relaxed);
-        e.key_xor.store(key ^ data, Ordering::Relaxed);
+        e.data.store(data, Ordering::Release);
+        e.key_xor.store(key ^ data, Ordering::Release);
     }
 }
 
@@ -1044,7 +1096,9 @@ impl SearchWorker {
 
         self.nodes += 1;
         let is_pv = beta - alpha > 1;
-        let key = pos.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
+        let key = pos
+            .zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal)
+            .0;
         if ply > 0 && self.rep_stack.contains(&key) {
             return 0;
         }
@@ -1193,15 +1247,8 @@ impl SearchWorker {
                     );
                 }
                 if !self.aborted && score > alpha && score < beta {
-                    score = -self.alphabeta(
-                        &next,
-                        &next_acc,
-                        depth - 1,
-                        -beta,
-                        -alpha,
-                        ply + 1,
-                        true,
-                    );
+                    score =
+                        -self.alphabeta(&next, &next_acc, depth - 1, -beta, -alpha, ply + 1, true);
                 }
             }
 
@@ -1272,7 +1319,9 @@ impl SearchWorker {
         let mut seen = Vec::new();
 
         for _ in 0..max_len {
-            let key = cur.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
+            let key = cur
+                .zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal)
+                .0;
             if seen.contains(&key) {
                 break;
             }
@@ -1335,7 +1384,9 @@ impl SearchWorker {
                 }
             }
 
-            let key = pos.zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal).0;
+            let key = pos
+                .zobrist_hash::<Zobrist64>(shakmaty::EnPassantMode::Legal)
+                .0;
             if let Some((_, _, _, mv_u16)) = self.tt.probe(key) {
                 if mv_u16 != 0 {
                     if let Some(mv) = legal.iter().find(|m| encode_move_u16(m) == mv_u16) {
@@ -1472,7 +1523,11 @@ impl SearchEngine {
         let white_eval = if white_cp.abs() >= MATE_SCORE - 500 {
             let plies_to_mate = (MATE_SCORE - white_cp.abs()).max(1);
             let moves_to_mate = (plies_to_mate + 1) / 2;
-            WhiteEvaluation::Mate(if white_cp > 0 { moves_to_mate } else { -moves_to_mate })
+            WhiteEvaluation::Mate(if white_cp > 0 {
+                moves_to_mate
+            } else {
+                -moves_to_mate
+            })
         } else {
             WhiteEvaluation::Centipawns(WhiteCentipawns(white_cp))
         };

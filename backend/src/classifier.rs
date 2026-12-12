@@ -90,7 +90,9 @@ fn severity_rank(cls: MoveClassification) -> Option<i8> {
         MoveClassification::Inaccuracy => Some(3),
         MoveClassification::Mistake => Some(4),
         MoveClassification::Blunder => Some(5),
-        MoveClassification::Brilliant | MoveClassification::Great | MoveClassification::Miss => None,
+        MoveClassification::Brilliant | MoveClassification::Great | MoveClassification::Miss => {
+            None
+        }
     }
 }
 
@@ -127,9 +129,7 @@ fn finalize_classification(
                 && eval_before_player <= 450
         }
         MoveClassification::Miss => {
-            ml_confidence >= 0.45
-                && !features.is_best_move
-                && features.expected_points_loss >= 0.08
+            ml_confidence >= 0.45 && !features.is_best_move && features.expected_points_loss >= 0.08
         }
         _ => {
             if features.is_best_move {
@@ -156,10 +156,7 @@ fn finalize_classification(
             code: "ml_model_agrees".to_string(),
             source: ReasonSource::Model,
         });
-        (
-            rule_class,
-            ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0),
-        )
+        (rule_class, ((ml_confidence + 1.0) / 2.0).clamp(0.0, 1.0))
     } else if ml_allowed {
         reasons.push(ClassificationReason {
             code: "ml_model_accepted_within_guardrails".to_string(),

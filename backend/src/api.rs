@@ -20,9 +20,7 @@ use crate::chesscom::{ChessComClient, ChessComError, ChessComPlayerGames, FakeCh
 use crate::classifier::{ClassifierError, HybridClassifier};
 use crate::database;
 use crate::domain::{AnalysisLevel, GameId, GameResult, JobId, JobStatus};
-use crate::engine::{
-    BotMoveRequest, EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation,
-};
+use crate::engine::{BotMoveRequest, EngineAnalyzer, FakeEngineAdapter, WhiteEvaluation};
 use crate::jobs::{InMemoryJobQueue, JobError};
 use crate::ml_client::{MlClientError, ModelMetadata, MoveClassifierModel, RuleFallbackModel};
 use crate::pgn::{self, GameHeaders, ParsedGame, PgnError, PgnLimits};
@@ -637,15 +635,20 @@ async fn play_bot_move_handler(
 
     let side_to_move = pos.side_to_move();
     let (move_uci, white_evaluation) = if payload.use_piran_engine {
-        let mut piran = state.piran_search.lock().await;
-        let outcome = crate::piran_engine::search_position_fen_with(
-            &mut piran,
-            &payload.fen,
-            crate::piran_engine::SearchLimits {
-                max_depth: 16,
-                time_limit_ms: Some(400),
-            },
-        )
+        let mut piran = state.piran_search.clone().lock_owned().await;
+        let fen = payload.fen.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            crate::piran_engine::search_position_fen_with(
+                &mut piran,
+                &fen,
+                crate::piran_engine::SearchLimits {
+                    max_depth: 16,
+                    time_limit_ms: Some(400),
+                },
+            )
+        })
+        .await
+        .map_err(|err| ApiError::Internal(err.to_string()))?
         .map_err(ApiError::Internal)?;
         (outcome.best_move_uci, outcome.white_eval)
     } else {
@@ -721,14 +724,15 @@ async fn eval_position_handler(
         .await
         .map_err(|err| ApiError::Internal(err.to_string()))?;
 
-    let top = res.lines.first();
+    let top = res
+        .lines
+        .first()
+        .ok_or_else(|| ApiError::Internal("engine returned no evaluation lines".to_string()))?;
     Ok(Json(PositionEvalResponse {
-        white_evaluation: top
-            .map(|l| l.white_evaluation)
-            .unwrap_or(WhiteEvaluation::Centipawns(crate::domain::WhiteCentipawns(0))),
-        best_move_uci: top.map(|l| l.best_move_uci.clone()),
-        depth: top.map(|l| l.depth).unwrap_or(0),
-        principal_variation: top.map(|l| l.principal_variation.clone()).unwrap_or_default(),
+        white_evaluation: top.white_evaluation,
+        best_move_uci: Some(top.best_move_uci.clone()),
+        depth: top.depth,
+        principal_variation: top.principal_variation.clone(),
     }))
 }
 
@@ -1066,5 +1070,51 @@ mod tests {
         let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert!(json["model_score"].as_f64().is_some());
+    }
+
+    #[tokio::test]
+    async fn eval_position_endpoint_returns_eval_and_best_move() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/engine/eval")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["best_move_uci"], "e2e4");
+        assert!(json["depth"].as_u64().is_some());
+    }
+
+    #[tokio::test]
+    async fn bot_move_with_piran_engine_returns_legal_move() {
+        let app = router(AppState::for_testing());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/bot/move")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","target_elo":2323,"use_piran_engine":true}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), 1024 * 64).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(json["move_uci"].as_str().is_some_and(|s| s.len() >= 4));
+        assert_eq!(json["is_game_over"], false);
     }
 }
