@@ -28,6 +28,9 @@ export interface TranslationBundle {
   homeCardAdminDesc: string;
   coachesSectionTitle: string;
   grandmastersSectionTitle: string;
+  exploringEvaluating: string;
+  exploringEvalPrefix: string;
+  exploringPvPrefix: string;
   themeDark: string;
   themeLight: string;
   dashboardTitle: string;
@@ -183,6 +186,9 @@ export const translations: Record<Locale, TranslationBundle> = {
       'Watch Piran Engine compete live against Stockfish Max and inspect ML accuracy and confusion matrices.',
     coachesSectionTitle: 'Coaches & Piran AI',
     grandmastersSectionTitle: 'World Top 10 Grandmasters (Real FIDE Elo)',
+    exploringEvaluating: 'Evaluating alternative line...',
+    exploringEvalPrefix: 'Exploring alternative line. Evaluation:',
+    exploringPvPrefix: 'Top Principal Variation move:',
     themeDark: 'Dark',
     themeLight: 'Light',
     dashboardTitle: 'Analysis Workspace',
@@ -367,6 +373,9 @@ export const translations: Record<Locale, TranslationBundle> = {
       'تماشای رقابت زنده موتور پیران با Stockfish Max و مشاهده بنچمارک Elo و ماتریس سردرگمی مدل.',
     coachesSectionTitle: 'استادها و هوش مصنوعی پیران',
     grandmastersSectionTitle: '۱۰ استاد بزرگ برتر شطرنج جهان (ریتینگ واقعی FIDE)',
+    exploringEvaluating: 'در حال محاسبه ارزیابی شاخه جایگزین...',
+    exploringEvalPrefix: 'در حال بررسی شاخه جایگزین. ارزیابی فعلی:',
+    exploringPvPrefix: 'بهترین حرکت اصلی:',
     themeDark: 'تیره',
     themeLight: 'روشن',
     dashboardTitle: 'میز کار تحلیل',

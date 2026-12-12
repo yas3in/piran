@@ -35,12 +35,12 @@ export function CoachCard({
   const coach = getCoachById(coachId);
   const commentary = isExploring
     ? explorationEval
-      ? locale === 'fa'
-        ? `در حال بررسی شاخه جایگزین هستید. ارزیابی فعلی ${formatWhiteEval(explorationEval.white_evaluation)} است${explorationEval.best_move_uci ? ` و بهترین ادامه ${explorationEval.best_move_uci} است.` : '.'}`
-        : `Exploring alternative line. Current evaluation is ${formatWhiteEval(explorationEval.white_evaluation)}${explorationEval.best_move_uci ? `; best continuation is ${explorationEval.best_move_uci}.` : '.'}`
-      : locale === 'fa'
-        ? 'در حال محاسبه ارزیابی شاخه جایگزین...'
-        : 'Evaluating alternative line...'
+      ? `${t.exploringEvalPrefix} ${formatWhiteEval(explorationEval.white_evaluation)}${
+          explorationEval.best_move_uci
+            ? ` · ${t.exploringPvPrefix} ${explorationEval.best_move_uci}`
+            : ''
+        }`
+      : t.exploringEvaluating
     : generateCoachCommentary(
         coachId,
         ply,

@@ -79,6 +79,13 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
 
   const totalPlies = reportQuery.data?.plies.length ?? gameQuery.data?.plies.length ?? 0;
 
+  const exploreEvalQuery = useQuery({
+    queryKey: ['explore-eval', explorationFen],
+    queryFn: () => piranApi.evaluatePosition(explorationFen ?? ''),
+    enabled: Boolean(activeGameId && explorationFen),
+    staleTime: 60_000,
+  });
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) {
@@ -119,13 +126,6 @@ export function GameReviewPage({ t }: GameReviewPageProps) {
     game && selectedPlyIndex > 0
       ? game.plies.find((p) => p.ply_index === selectedPlyIndex) ?? null
       : null;
-
-  const exploreEvalQuery = useQuery({
-    queryKey: ['explore-eval', explorationFen],
-    queryFn: () => piranApi.evaluatePosition(explorationFen!),
-    enabled: Boolean(explorationFen),
-    staleTime: 60_000,
-  });
 
   const currentFen =
     explorationFen ??

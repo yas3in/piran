@@ -281,7 +281,7 @@ export function ChessBoardPanel({
       x2: to.x - ux * endOffset,
       y2: to.y - uy * endOffset,
     };
-  }, [showBestMoveArrow, bestMoveUci, orientation]);
+  }, [showBestMoveArrow, bestMoveUci, lastMoveUci, orientation]);
 
   const palette = BOARD_PALETTES[boardTheme];
   const whiteBarPct = evalToWhiteBarPercent(evaluation);
@@ -289,7 +289,7 @@ export function ChessBoardPanel({
 
   const canMoveSide = useCallback(
     (pieceColor: 'w' | 'b') => {
-      if (chess.isGameOver() || chess.isCheckmate()) return false;
+      if (chess.isGameOver()) return false;
       if (allowMoveColor === 'none') return false;
       if (pieceColor !== chess.turn()) return false;
       if (allowMoveColor === 'both') return true;
@@ -300,7 +300,7 @@ export function ChessBoardPanel({
 
   const tryExecuteMove = useCallback(
     (fromSq: Square, toSq: Square): boolean => {
-      if (chess.isGameOver() || chess.isCheckmate()) {
+      if (chess.isGameOver()) {
         setSelectedSquare(null);
         return false;
       }
@@ -407,7 +407,7 @@ export function ChessBoardPanel({
 
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    if (chess.isGameOver() || chess.isCheckmate()) {
+    if (chess.isGameOver()) {
       setSelectedSquare(null);
       return;
     }
