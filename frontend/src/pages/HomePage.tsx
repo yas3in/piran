@@ -104,13 +104,13 @@ export function HomePage({ t }: HomePageProps) {
         </div>
 
         {/* Mobile Banner with Overlaid Content */}
-        <div className="relative md:hidden">
+        <div className="relative h-[420px] sm:h-[470px] md:hidden">
           <img
             src={locale === 'fa' ? '/banners/hero-mobile-fa.jpg' : '/banners/hero-mobile-en.jpg'}
             alt={t.homeHeroTitle}
-            className="block aspect-[9/16] w-full select-none object-cover object-bottom"
+            className="block h-full w-full select-none object-cover object-bottom"
           />
-          <div className="absolute inset-x-0 top-0 flex flex-col items-start gap-3.5 bg-gradient-to-b from-[#0b1618]/90 via-[#0b1618]/65 to-transparent p-6 pb-14">
+          <div className="absolute inset-x-0 top-0 flex flex-col items-start gap-2.5 bg-gradient-to-b from-[#0b1618]/92 via-[#0b1618]/70 to-transparent p-5 pb-10">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#43766C]/30 px-3 py-1 text-[11px] font-semibold text-[#F8FAE5] backdrop-blur-xs">
               <Cpu className="h-3.5 w-3.5 text-[#4f9184]" />
               <span>{t.homeBadge}</span>
