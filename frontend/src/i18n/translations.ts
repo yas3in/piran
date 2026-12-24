@@ -163,7 +163,7 @@ export const translations: Record<Locale, TranslationBundle> = {
     navReview: 'Game Review',
     navAdmin: 'Admin & Benchmark',
     homeBadge: 'Dual-AI Chess Platform',
-    homeHeroTitle: 'Analyze Every Move. Play a 2300+ Engine.',
+    homeHeroTitle: 'Master the Game with Piran',
     homeHeroSubtitle:
       'Piran combines an independent HalfKA NNUE + Lazy SMP chess engine with a Stockfish-calibrated ML move classifier for complete game review.',
     homeCtaAnalyze: 'Analyze a Game',

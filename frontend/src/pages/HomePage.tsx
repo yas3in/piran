@@ -115,7 +115,7 @@ export function HomePage({ t }: HomePageProps) {
               <Cpu className="h-3.5 w-3.5 text-[#4f9184]" />
               <span>{t.homeBadge}</span>
             </div>
-            <h1 className="text-2xl font-extrabold leading-snug tracking-tight text-[#F8FAE5]">
+            <h1 className="text-xl font-extrabold leading-snug tracking-tight text-[#F8FAE5] sm:text-2xl">
               {t.homeHeroTitle}
             </h1>
             <p className="text-xs leading-relaxed text-[#F8FAE5]/85">
