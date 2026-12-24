@@ -66,7 +66,7 @@ export function HomePage({ t }: HomePageProps) {
         {/* Desktop Banner with Overlaid Content */}
         <div className="relative hidden md:block">
           <img
-            src={locale === 'fa' ? '/banners/hero-fa.jpg' : '/banners/hero-en.jpg'}
+            src={locale === 'fa' ? '/banners/hero-fa.jpg?v=2' : '/banners/hero-en.jpg?v=2'}
             alt={t.homeHeroTitle}
             className="block h-auto min-h-[340px] w-full select-none object-cover"
           />
@@ -107,7 +107,7 @@ export function HomePage({ t }: HomePageProps) {
         {/* Mobile Banner with Overlaid Content */}
         <div className="relative h-[570px] sm:h-[620px] md:hidden">
           <img
-            src={locale === 'fa' ? '/banners/hero-mobile-fa.jpg' : '/banners/hero-mobile-en.jpg'}
+            src={locale === 'fa' ? '/banners/hero-mobile-fa.jpg?v=2' : '/banners/hero-mobile-en.jpg?v=2'}
             alt={t.homeHeroTitle}
             className="block h-full w-full select-none object-cover object-bottom"
           />
