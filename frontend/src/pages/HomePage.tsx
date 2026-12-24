@@ -63,44 +63,45 @@ export function HomePage({ t }: HomePageProps) {
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6">
       {/* Hero Section */}
       <section className="relative overflow-hidden rounded-2xl bg-[#0e1b1d] shadow-[0_10px_36px_rgba(35,41,49,0.14)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.4)]">
-        {/* Desktop Banner */}
+        {/* Desktop Banner with Overlaid Content */}
         <div className="relative hidden md:block">
           <img
             src={locale === 'fa' ? '/banners/hero-fa.jpg' : '/banners/hero-en.jpg'}
             alt={t.homeHeroTitle}
-            className="block h-auto w-full select-none object-cover"
+            className="block h-auto min-h-[340px] w-full select-none object-cover"
           />
-          {locale === 'fa' ? (
-            <>
-              <button
-                type="button"
-                aria-label={t.homeCtaAnalyze}
-                onClick={() => setPage('dashboard')}
-                className="absolute left-[27.5%] top-[75.5%] h-[9.5%] w-[15.5%] cursor-pointer rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4f9184]"
-              />
-              <button
-                type="button"
-                aria-label={t.homeCtaPlay}
-                onClick={() => setPage('play')}
-                className="absolute left-[11.5%] top-[75.5%] h-[9.5%] w-[14.5%] cursor-pointer rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B19470]"
-              />
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label={t.homeCtaAnalyze}
-                onClick={() => setPage('dashboard')}
-                className="absolute left-[57.5%] top-[75.5%] h-[9.5%] w-[15.5%] cursor-pointer rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4f9184]"
-              />
-              <button
-                type="button"
-                aria-label={t.homeCtaPlay}
-                onClick={() => setPage('play')}
-                className="absolute left-[74.5%] top-[75.5%] h-[9.5%] w-[13%] cursor-pointer rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B19470]"
-              />
-            </>
-          )}
+          <div className="absolute inset-0 flex items-center justify-end px-8 py-8 lg:px-12 lg:py-10">
+            <div className="flex w-[54%] flex-col items-start gap-3.5 lg:w-[52%] lg:gap-4">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#43766C]/30 px-3.5 py-1.5 text-xs font-semibold text-[#F8FAE5] backdrop-blur-xs">
+                <Cpu className="h-4 w-4 text-[#4f9184]" />
+                <span>{t.homeBadge}</span>
+              </div>
+              <h1 className="text-2xl font-extrabold leading-snug tracking-tight text-[#F8FAE5] lg:text-4xl">
+                {t.homeHeroTitle}
+              </h1>
+              <p className="max-w-xl text-sm leading-relaxed text-[#F8FAE5]/85 lg:text-base">
+                {t.homeHeroSubtitle}
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPage('dashboard')}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#43766C] px-5 py-2.5 text-sm font-semibold text-[#F8FAE5] shadow-md transition-colors hover:bg-[#38645b]"
+                >
+                  <span>{t.homeCtaAnalyze}</span>
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage('play')}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#76453B] px-5 py-2.5 text-sm font-semibold text-[#F8FAE5] shadow-md transition-colors hover:bg-[#61382f]"
+                >
+                  <Swords className="h-4 w-4" />
+                  <span>{t.homeCtaPlay}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Mobile Banner with Overlaid Content */}
