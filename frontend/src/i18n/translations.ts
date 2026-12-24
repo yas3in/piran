@@ -11,8 +11,11 @@ export interface TranslationBundle {
   navAdmin: string;
   homeBadge: string;
   homeHeroTitle: string;
+  homeHeroLead: string;
   homeHeroSubtitle: string;
+  homeHeroTagline: string;
   homeCtaAnalyze: string;
+  homeCtaExplore: string;
   homeCtaPlay: string;
   homeStatEngineLabel: string;
   homeStatAnalyzerLabel: string;
@@ -162,11 +165,14 @@ export const translations: Record<Locale, TranslationBundle> = {
     navPlay: 'Play vs Coach',
     navReview: 'Game Review',
     navAdmin: 'Admin & Benchmark',
-    homeBadge: 'Dual-AI Chess Platform',
-    homeHeroTitle: 'Master the Game with Piran',
+    homeBadge: 'AI Powered Chess Analysis',
+    homeHeroTitle: "Don't just play chess; understand it deeper.",
+    homeHeroLead: 'With Piran AI, turn every move into an opportunity to improve.',
     homeHeroSubtitle:
-      'Piran combines an independent HalfKA NNUE + Lazy SMP chess engine with a Stockfish-calibrated ML move classifier for complete game review.',
-    homeCtaAnalyze: 'Analyze a Game',
+      'PIRAN is an intelligent chess analysis system that examines your games in detail, evaluates your decision quality, and reveals your strengths and weaknesses. From spotting best moves to catching critical mistakes, Piran helps you see the logic behind every move beyond the final result.',
+    homeHeroTagline: 'Every game is an experience; every analysis is a step toward mastery.',
+    homeCtaAnalyze: 'Analyze My Game',
+    homeCtaExplore: 'Explore Features',
     homeCtaPlay: 'Play vs Engine',
     homeStatEngineLabel: 'Independent Engine',
     homeStatAnalyzerLabel: 'Move Classifier',
@@ -349,11 +355,14 @@ export const translations: Record<Locale, TranslationBundle> = {
     navPlay: 'بازی با استادها',
     navReview: 'مرور بازی',
     navAdmin: 'ادمین و بنچمارک',
-    homeBadge: 'پلتفرم دوگانه هوش مصنوعی شطرنج',
-    homeHeroTitle: 'هر حرکت را تحلیل کن. با موتور ۲۳۰۰+ بازی کن.',
+    homeBadge: 'تحلیل شطرنج با هوش مصنوعی',
+    homeHeroTitle: 'شطرنج را فقط بازی نکن؛ آن را عمیق‌تر درک کن.',
+    homeHeroLead: 'با قدرت هوش مصنوعی پیران، هر حرکت را به فرصتی برای پیشرفت تبدیل کن.',
     homeHeroSubtitle:
-      'پیران یک موتور شطرنج مستقل مبتنی بر HalfKA NNUE و Lazy SMP را با مدل طبقه‌بندی حرکت هم‌تراز با Stockfish ترکیب می‌کند.',
-    homeCtaAnalyze: 'تحلیل بازی',
+      'PIRAN یک سیستم هوشمند تحلیل شطرنج است که بازی‌های تو را با دقت بررسی می‌کند، کیفیت تصمیم‌هایت را ارزیابی می‌کند و نقاط قوت و ضعف بازی‌ات را آشکار می‌سازد. از تشخیص بهترین حرکت‌ها تا شناسایی اشتباهات سرنوشت‌ساز، پیران کمک می‌کند فراتر از نتیجه یک بازی، منطق پشت هر حرکت را بشناسی.',
+    homeHeroTagline: 'هر بازی یک تجربه است؛ هر تحلیل، یک قدم به سوی استادی.',
+    homeCtaAnalyze: 'تحلیل بازی من',
+    homeCtaExplore: 'کشف قابلیت‌ها',
     homeCtaPlay: 'بازی با موتور',
     homeStatEngineLabel: 'موتور مستقل شطرنج',
     homeStatAnalyzerLabel: 'تحلیلگر حرکات',

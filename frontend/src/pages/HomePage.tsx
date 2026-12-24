@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, BarChart3, Cpu, FileSearch, Swords } from 'lucide-react';
+import { Activity, ArrowRight, BarChart3, Compass, Cpu, FileSearch, Swords } from 'lucide-react';
 import type { TranslationBundle } from '../i18n/translations';
 import { type PageView, useReviewStore } from '../stores/reviewStore';
 
@@ -68,21 +68,29 @@ export function HomePage({ t }: HomePageProps) {
           <img
             src={locale === 'fa' ? '/banners/hero-fa.jpg?v=2' : '/banners/hero-en.jpg?v=2'}
             alt={t.homeHeroTitle}
-            className="block h-auto min-h-[340px] w-full select-none object-cover"
+            className={`block h-auto min-h-[450px] w-full select-none object-cover lg:min-h-[480px] ${
+              locale === 'fa' ? 'object-right' : 'object-left'
+            }`}
           />
           <div className="absolute inset-0 flex items-center justify-end px-8 py-8 lg:px-12 lg:py-10">
-            <div className="flex w-[54%] flex-col items-start gap-3.5 lg:w-[52%] lg:gap-4">
+            <div className="flex w-[56%] flex-col items-start gap-2.5 lg:w-[54%] lg:gap-3">
               <div className="inline-flex items-center gap-2 rounded-full bg-[#43766C]/30 px-3.5 py-1.5 text-xs font-semibold text-[#F8FAE5] backdrop-blur-xs">
                 <Cpu className="h-4 w-4 text-[#4f9184]" />
                 <span>{t.homeBadge}</span>
               </div>
-              <h1 className="text-2xl font-extrabold leading-snug tracking-tight text-[#F8FAE5] lg:text-4xl">
+              <h1 className="text-2xl font-extrabold leading-snug tracking-tight text-[#F8FAE5] lg:text-3xl">
                 {t.homeHeroTitle}
               </h1>
-              <p className="max-w-xl text-sm leading-relaxed text-[#F8FAE5]/85 lg:text-base">
+              <p className="text-sm font-semibold leading-snug text-[#B19470] lg:text-base">
+                {t.homeHeroLead}
+              </p>
+              <p className="max-w-xl text-xs leading-relaxed text-[#F8FAE5]/85 lg:text-sm">
                 {t.homeHeroSubtitle}
               </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <p className="text-xs font-medium text-[#B19470]/90">
+                {t.homeHeroTagline}
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1.5">
                 <button
                   type="button"
                   onClick={() => setPage('dashboard')}
@@ -93,11 +101,13 @@ export function HomePage({ t }: HomePageProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPage('play')}
+                  onClick={() =>
+                    document.getElementById('workspaces')?.scrollIntoView({ behavior: 'smooth' })
+                  }
                   className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#76453B] px-5 py-2.5 text-sm font-semibold text-[#F8FAE5] shadow-md transition-colors hover:bg-[#61382f]"
                 >
-                  <Swords className="h-4 w-4" />
-                  <span>{t.homeCtaPlay}</span>
+                  <Compass className="h-4 w-4" />
+                  <span>{t.homeCtaExplore}</span>
                 </button>
               </div>
             </div>
@@ -105,22 +115,28 @@ export function HomePage({ t }: HomePageProps) {
         </div>
 
         {/* Mobile Banner with Overlaid Content */}
-        <div className="relative h-[570px] sm:h-[620px] md:hidden">
+        <div className="relative h-[640px] sm:h-[680px] md:hidden">
           <img
             src={locale === 'fa' ? '/banners/hero-mobile-fa.jpg?v=2' : '/banners/hero-mobile-en.jpg?v=2'}
             alt={t.homeHeroTitle}
             className="block h-full w-full select-none object-cover object-bottom"
           />
-          <div className="absolute inset-x-0 top-0 flex flex-col items-start gap-2.5 bg-gradient-to-b from-[#0b1618]/92 via-[#0b1618]/70 to-transparent p-5 pb-10">
+          <div className="absolute inset-x-0 top-0 flex flex-col items-start gap-2 bg-gradient-to-b from-[#0b1618]/92 via-[#0b1618]/75 to-transparent p-5 pb-10">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#43766C]/30 px-3 py-1 text-[11px] font-semibold text-[#F8FAE5] backdrop-blur-xs">
               <Cpu className="h-3.5 w-3.5 text-[#4f9184]" />
               <span>{t.homeBadge}</span>
             </div>
-            <h1 className="text-xl font-extrabold leading-snug tracking-tight text-[#F8FAE5] sm:text-2xl">
+            <h1 className="text-lg font-extrabold leading-snug tracking-tight text-[#F8FAE5] sm:text-xl">
               {t.homeHeroTitle}
             </h1>
-            <p className="text-xs leading-relaxed text-[#F8FAE5]/85">
+            <p className="text-xs font-semibold leading-snug text-[#B19470]">
+              {t.homeHeroLead}
+            </p>
+            <p className="text-[11px] leading-relaxed text-[#F8FAE5]/85">
               {t.homeHeroSubtitle}
+            </p>
+            <p className="text-[11px] font-medium text-[#B19470]/90">
+              {t.homeHeroTagline}
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
@@ -133,11 +149,13 @@ export function HomePage({ t }: HomePageProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setPage('play')}
+                onClick={() =>
+                  document.getElementById('workspaces')?.scrollIntoView({ behavior: 'smooth' })
+                }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#76453B] px-4 py-2.5 text-xs font-semibold text-[#F8FAE5] shadow-md transition-colors hover:bg-[#61382f]"
               >
-                <Swords className="h-3.5 w-3.5" />
-                <span>{t.homeCtaPlay}</span>
+                <Compass className="h-3.5 w-3.5" />
+                <span>{t.homeCtaExplore}</span>
               </button>
             </div>
           </div>
@@ -159,7 +177,7 @@ export function HomePage({ t }: HomePageProps) {
       </section>
 
       {/* Dedicated Pages Directory */}
-      <section className="space-y-4">
+      <section id="workspaces" className="space-y-4 scroll-mt-24">
         <h2 className="text-lg font-bold text-[var(--text-primary)]">{t.homeWorkspacesTitle}</h2>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {featureCards.map((card) => {
