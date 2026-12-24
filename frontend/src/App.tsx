@@ -53,9 +53,9 @@ export function App() {
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 shadow-[0_1px_12px_rgba(35,41,49,0.06)] backdrop-blur dark:shadow-[0_1px_12px_rgba(0,0,0,0.28)]">
-        <div className="h-1 w-full bg-[#76453B]" />
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-x-4 px-4 py-2.5 sm:px-6 md:h-16 md:py-0">
+      <header className="sticky top-3 z-20 mx-auto max-w-6xl px-4 sm:top-4 sm:px-6">
+        <div className="overflow-hidden rounded-2xl border border-[#232931]/20 bg-[var(--bg-surface)]/70 shadow-[0_8px_32px_rgba(35,41,49,0.08)] backdrop-blur-md dark:border-[#F8FAE5]/20 dark:bg-[#232931]/65 dark:shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
+          <div className="flex items-center justify-between gap-x-4 px-4 py-2.5 sm:px-6 md:h-16 md:py-0">
           {/* Brand Logo */}
           <button
             type="button"
@@ -173,35 +173,36 @@ export function App() {
           </div>
         </div>
 
-        {/* Mobile Hamburger Dropdown */}
-        {mobileMenuOpen && (
-          <nav className="flex flex-col gap-1 bg-[var(--bg-surface)] px-4 pb-3 pt-2 shadow-[0_8px_20px_rgba(35,41,49,0.08)] md:hidden dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
-            {navItems.map((item) => {
-              const isActive = page === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={item.disabled}
-                  onClick={() => {
-                    setPage(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm font-medium transition-colors disabled:opacity-35 ${
-                    isActive
-                      ? 'bg-[#43766C]/15 font-semibold text-[#76453B] dark:text-[#4f9184]'
-                      : 'text-[var(--text-primary)]/85 hover:bg-[var(--bg-subtle)]'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {isActive && (
-                    <span className="h-2 w-2 rounded-full bg-[#76453B] dark:bg-[#4f9184]" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        )}
+          {/* Mobile Hamburger Dropdown */}
+          {mobileMenuOpen && (
+            <nav className="flex flex-col gap-1 border-t border-[#232931]/10 bg-[var(--bg-surface)]/80 px-4 pb-3 pt-2 backdrop-blur-md md:hidden dark:border-[#F8FAE5]/10 dark:bg-[#232931]/80">
+              {navItems.map((item) => {
+                const isActive = page === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={item.disabled}
+                    onClick={() => {
+                      setPage(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm font-medium transition-colors disabled:opacity-35 ${
+                      isActive
+                        ? 'bg-[#43766C]/15 font-semibold text-[#76453B] dark:text-[#4f9184]'
+                        : 'text-[var(--text-primary)]/85 hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {isActive && (
+                      <span className="h-2 w-2 rounded-full bg-[#76453B] dark:bg-[#4f9184]" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>
       </header>
 
       <main>
