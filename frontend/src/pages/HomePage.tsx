@@ -104,7 +104,7 @@ export function HomePage({ t }: HomePageProps) {
         </div>
 
         {/* Mobile Banner with Overlaid Content */}
-        <div className="relative h-[520px] sm:h-[570px] md:hidden">
+        <div className="relative h-[570px] sm:h-[620px] md:hidden">
           <img
             src={locale === 'fa' ? '/banners/hero-mobile-fa.jpg' : '/banners/hero-mobile-en.jpg'}
             alt={t.homeHeroTitle}
