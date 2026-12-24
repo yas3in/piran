@@ -66,13 +66,13 @@ export function HomePage({ t }: HomePageProps) {
         {/* Desktop Banner with Overlaid Content */}
         <div className="relative hidden md:block">
           <img
-            src={locale === 'fa' ? '/banners/hero-fa.jpg?v=2' : '/banners/hero-en.jpg?v=2'}
+            src={locale === 'fa' ? '/banners/hero-fa.jpg?v=3' : '/banners/hero-en.jpg?v=3'}
             alt={t.homeHeroTitle}
             className={`block h-auto min-h-[450px] w-full select-none object-cover lg:min-h-[480px] ${
-              locale === 'fa' ? 'object-right' : 'object-left'
+              locale === 'fa' ? 'object-left' : 'object-right'
             }`}
           />
-          <div className="absolute inset-0 flex items-center justify-end px-8 py-8 lg:px-12 lg:py-10">
+          <div className="absolute inset-0 flex items-center justify-start px-8 py-8 lg:px-12 lg:py-10">
             <div className="flex w-[56%] flex-col items-start gap-2.5 lg:w-[54%] lg:gap-3">
               <div className="inline-flex items-center gap-2 rounded-full bg-[#43766C]/30 px-3.5 py-1.5 text-xs font-semibold text-[#F8FAE5] backdrop-blur-xs">
                 <Cpu className="h-4 w-4 text-[#4f9184]" />
