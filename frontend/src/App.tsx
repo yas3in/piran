@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
 import { translations } from './i18n/translations';
 import { AdminPage } from './pages/AdminPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -12,6 +12,7 @@ import { parsePathname } from './utils/router';
 const GITHUB_URL = 'https://github.com/yas3in/piran';
 
 export function App() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { locale, theme, page, activeGameId, setLocale, toggleTheme, setPage, openGame } =
     useReviewStore();
 
@@ -54,12 +55,15 @@ export function App() {
       {/* Top Bar */}
       <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 shadow-[0_1px_12px_rgba(35,41,49,0.06)] backdrop-blur dark:shadow-[0_1px_12px_rgba(0,0,0,0.28)]">
         <div className="h-1 w-full bg-[#76453B]" />
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-x-4 px-4 py-2.5 sm:px-6 md:h-16 md:py-0">
           {/* Brand Logo */}
           <button
             type="button"
-            onClick={() => setPage('home')}
-            className="order-1 flex shrink-0 items-center gap-2 text-start transition-opacity hover:opacity-85"
+            onClick={() => {
+              setPage('home');
+              setMobileMenuOpen(false);
+            }}
+            className="flex shrink-0 items-center gap-2 text-start transition-opacity hover:opacity-85"
           >
             <span className="inline-flex items-center rounded-md bg-[#232931] px-2.5 py-1 dark:bg-transparent dark:p-0">
               <img
@@ -70,8 +74,8 @@ export function App() {
             </span>
           </button>
 
-          {/* Centered Primary Nav */}
-          <nav className="order-3 flex w-full flex-wrap items-center justify-center gap-5 md:order-2 md:w-auto md:flex-nowrap md:gap-7">
+          {/* Centered Desktop Nav */}
+          <nav className="hidden items-center justify-center gap-7 md:flex">
             {navItems.map((item) => {
               const isActive = page === item.id;
               return (
@@ -80,7 +84,7 @@ export function App() {
                   type="button"
                   disabled={item.disabled}
                   onClick={() => setPage(item.id)}
-                  className={`relative shrink-0 py-2 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-35 sm:text-[13px] ${
+                  className={`relative shrink-0 py-2 text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-35 ${
                     isActive
                       ? 'font-semibold text-[#76453B] dark:text-[#4f9184]'
                       : 'text-[var(--text-primary)]/80 hover:text-[#76453B] dark:hover:text-[#F8FAE5]'
@@ -95,8 +99,8 @@ export function App() {
             })}
           </nav>
 
-          {/* Language, GitHub & Theme Controls */}
-          <div className="order-2 flex shrink-0 items-center gap-2 md:order-3">
+          {/* Language, GitHub, Theme & Mobile Hamburger Controls */}
+          <div className="flex shrink-0 items-center gap-2">
             <div
               role="group"
               aria-label="Language"
@@ -156,8 +160,48 @@ export function App() {
                 <Moon className="h-4 w-4 text-[#76453B]" />
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Menu"
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] md:hidden"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Hamburger Dropdown */}
+        {mobileMenuOpen && (
+          <nav className="flex flex-col gap-1 bg-[var(--bg-surface)] px-4 pb-3 pt-2 shadow-[0_8px_20px_rgba(35,41,49,0.08)] md:hidden dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+            {navItems.map((item) => {
+              const isActive = page === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    setPage(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm font-medium transition-colors disabled:opacity-35 ${
+                    isActive
+                      ? 'bg-[#43766C]/15 font-semibold text-[#76453B] dark:text-[#4f9184]'
+                      : 'text-[var(--text-primary)]/85 hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <span className="h-2 w-2 rounded-full bg-[#76453B] dark:bg-[#4f9184]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </header>
 
       <main>
