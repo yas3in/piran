@@ -54,7 +54,7 @@ export function App() {
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Bar */}
       <header className="sticky top-3 z-20 mx-auto max-w-6xl px-4 sm:top-4 sm:px-6">
-        <div className="overflow-hidden rounded-2xl border border-[#232931]/20 bg-[var(--bg-surface)]/70 shadow-[0_8px_32px_rgba(35,41,49,0.08)] backdrop-blur-md dark:border-[#F8FAE5]/20 dark:bg-[#232931]/65 dark:shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
+        <div className="overflow-hidden rounded-2xl border border-[#232931]/25 bg-[var(--bg-surface)]/70 shadow-[0_8px_32px_rgba(35,41,49,0.08)] backdrop-blur-md dark:border-[#F8FAE5]/25 dark:bg-[#232931]/65 dark:shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
           <div className="flex items-center justify-between gap-x-4 px-4 py-2.5 sm:px-6 md:h-16 md:py-0">
           {/* Brand Logo */}
           <button
